@@ -5,6 +5,7 @@ GPU frameworks are imported only when discovery is requested, keeping CPU-only i
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version as package_version
 from importlib.util import find_spec
 from typing import Literal
 
@@ -22,6 +23,7 @@ class BackendInfo:
     framework: str = ""
     framework_version: str | None = None
     supports_triton: bool = False
+    triton_version: str | None = None
     supports_native_ptx: bool = False
     supports_graph_capture: bool = False
     supports_bf16_dot: bool = False
@@ -56,6 +58,34 @@ def _triton_available() -> bool:
         return False
 
 
+def _triton_version() -> str | None:
+    try:
+        return package_version("triton")
+    except PackageNotFoundError:
+        return None
+
+
+def _triton_compatible(architecture: str | None, version: str | None) -> bool:
+    """Reject known-incompatible Triton releases on RDNA1/RDNA2.
+
+    Official Triton 3.9 removed gfx10 targets. A versionless/custom build is
+    not assumed compatible on gfx10; it must expose a package version so the
+    compatibility gate can make a conservative decision.
+    """
+    if not _triton_available():
+        return False
+    if architecture and architecture.startswith("gfx10"):
+        if version is None:
+            return False
+        parts = version.split("+", 1)[0].split(".")
+        try:
+            major, minor = int(parts[0]), int(parts[1])
+        except (ValueError, IndexError):
+            return False
+        return (major, minor) < (3, 9)
+    return True
+
+
 def detect_backends(*, include_cpu: bool = True) -> tuple[BackendInfo, ...]:
     """Return available compute backends without initializing model weights."""
     found: list[BackendInfo] = []
@@ -70,13 +100,15 @@ def detect_backends(*, include_cpu: bool = True) -> tuple[BackendInfo, ...]:
             hip = getattr(getattr(torch, "version", None), "hip", None) is not None
             name: BackendName = "rocm" if hip else "cuda"
             vendor = "amd" if hip else "nvidia"
-            triton = _triton_available()
+            triton_installed = _triton_available()
+            triton_version = _triton_version() if triton_installed else None
             for index in range(count):
                 try:
                     props = torch.cuda.get_device_properties(index)
                     arch = (str(getattr(props, "gcnArchName", "")).split(":")[0] or None) if hip else (
                         f"sm_{props.major}{props.minor}"
                     )
+                    triton = _triton_compatible(arch, triton_version)
                     bf16 = (
                         arch is not None and arch.startswith(("gfx11", "gfx12"))
                         if hip else (int(props.major) >= 8)
@@ -94,6 +126,7 @@ def detect_backends(*, include_cpu: bool = True) -> tuple[BackendInfo, ...]:
                     framework="torch",
                     framework_version=str(getattr(torch, "__version__", "")) or None,
                     supports_triton=triton,
+                    triton_version=triton_version,
                     supports_native_ptx=not hip,
                     supports_graph_capture=hasattr(getattr(torch, "cuda", None), "CUDAGraph"),
                     supports_bf16_dot=bf16,
