@@ -91,6 +91,10 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
 
     raw_format = manifest.get("format") or artifact.get("format") or lamq.get("format")
     format_id = str(raw_format) if raw_format else None
+    if artifact and format_id is None:
+        format_id = "opgraph-packed-1"
+    elif lamq and format_id is None:
+        format_id = "lamq"
     architecture = config.get("model_type")
     if architecture is None:
         architectures = config.get("architectures")
@@ -106,6 +110,10 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
         adapter, family = "qwen4", "qwen"
     elif format_id and format_id.startswith("turbo4-packed"):
         adapter, family = "turbo4", "qwen"
+    elif format_id and format_id.startswith("mistral5"):
+        adapter, family = "mistral5", architecture or "mistral"
+    elif format_id and format_id.startswith("deepseek-v41"):
+        adapter, family = "deepseek", "deepseek"
     elif format_id in ("qwen4-mtp-1", "qwen4-drafter-nvfp4r-1", "qwen4-vision-1"):
         adapter, family = "companion", "qwen"
     elif artifact or lamq:
@@ -157,6 +165,14 @@ def default_registry() -> ModelRegistry:
     registry.register(ModelAdapter(
         "turbo4", 90, lambda model: model.adapter == "turbo4",
         "Specialized Turbo4 packed format",
+    ))
+    registry.register(ModelAdapter(
+        "mistral5", 90, lambda model: model.adapter == "mistral5",
+        "Specialized Mistral 5 Nano packed format",
+    ))
+    registry.register(ModelAdapter(
+        "deepseek", 90, lambda model: model.adapter == "deepseek",
+        "Specialized DeepSeek V4.1 packed format",
     ))
     registry.register(ModelAdapter(
         "companion", 90, lambda model: model.adapter == "companion",
