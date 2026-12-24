@@ -115,8 +115,10 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
         adapter, family = "qwen4", "qwen"
     elif format_id and format_id.startswith("turbo4-packed"):
         adapter, family = "turbo4", "qwen"
-    elif format_id and format_id.startswith("mistral5"):
+    elif format_id and format_id.startswith("mistral5") and "variants" not in manifest:
         adapter, family = "mistral5", architecture or "mistral"
+    elif format_id and format_id.startswith("mistral5"):
+        adapter, family = "unknown_packed", architecture or "unknown"
     elif format_id and format_id.startswith("deepseek-v41"):
         adapter, family = "deepseek", "deepseek"
     elif format_id in ("qwen4-mtp-1", "qwen4-drafter-nvfp4r-1", "qwen4-vision-1"):
