@@ -105,7 +105,9 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
             architecture = str(architectures[0])
     architecture = str(architecture).lower() if architecture else None
 
-    if format_id and format_id.startswith("inkling-stacked"):
+    if format_id == "opgraph-packed-1":
+        adapter, family = "opgraph", architecture or "transformers"
+    elif format_id and format_id.startswith("inkling-stacked"):
         adapter, family = "inkling_stacked", "inkling"
     elif format_id and (format_id.startswith("inkling2-packed") or format_id == "inkling2-split"):
         adapter, family = "inkling", "inkling"
@@ -153,6 +155,10 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
 
 def default_registry() -> ModelRegistry:
     registry = ModelRegistry()
+    registry.register(ModelAdapter(
+        "opgraph", 95, lambda model: model.adapter == "opgraph",
+        "Architecture-generic packed Transformers artifact",
+    ))
     registry.register(ModelAdapter(
         "inkling_stacked", 100, lambda model: model.adapter == "inkling_stacked",
         "Specialized stacked Inkling packed format",
