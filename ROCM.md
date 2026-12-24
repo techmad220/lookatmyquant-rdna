@@ -9,7 +9,7 @@ The AMD backend is being ported from upstream PR [#27](https://github.com/ShinMe
 ## Important RDNA2 constraints
 
 - The RX 6800 XT reports `gfx1030`.
-- TheRock's supported-GPU list includes the RX 6800 XT / 6800 XT family under `gfx1030`; this is the community wheel path to investigate for consumer RDNA2.
+- TheRock's supported-GPU list includes the RX 6800 XT / 6900 XT family under `gfx1030`; this is the community wheel path to investigate for consumer RDNA2.
 - AMD's ROCm 10.2 release matrix lists Radeon PRO W6800 at `gfx1030`, but does not list the consumer RX 6800 XT as an officially validated SKU. Treat consumer-card operation as community-enabled until tested.
 - Official Triton 3.9.0 removed `gfx101x` and `gfx103x`. RDNA2 requires Triton 3.8.x or a maintained compatible backport. Do not allow the ROCm environment to silently upgrade Triton to 3.9.
 - RDNA2 does not have the BF16 matrix path available on newer RDNA generations. The port selects Triton's IEEE FP32 dot path for `gfx10*`; this favors correctness over speed and must be measured on hardware.
