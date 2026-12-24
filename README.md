@@ -1,10 +1,20 @@
 # LookAtMyQuant
 
-**[Choose a Qwen4 build for Apple Silicon or NVIDIA](https://lookatmyquant.com/qwen4/)**. Compare measured peak memory, disk space and speed across ten builds. The 11.8 GB build takes 19.77 GB on disk.
+**[Choose a Qwen4 build for Apple Silicon or NVIDIA](https://lookatmyquant.com/qwen4/)**. AMD ROCm/HIP support is being developed in this fork; see [ROCM.md](ROCM.md) for the current RDNA2 status and constraints. Compare measured peak memory, disk space and speed across ten builds. The 11.8 GB build takes 19.77 GB on disk.
 
-LookAtMyQuant is a quantization compiler and multi-platform runtime for Apple Silicon (MLX), NVIDIA GPUs (CUDA), and iOS/macOS (Swift). The compiler measures how much compressing each stored piece of a model hurts its output — measured by Kullback–Leibler (KL) divergence from the full-precision model — then picks a code for each piece so the whole model fits a size budget with the least damage. For low-bit reasoning models where minimizing raw-text KL alone degrades downstream answers, `accuracy_quant.py` adds focused-contest thinking-trace calibration weighting and a three-stage exact-byte allocator that reaches 2.52× to 3.39× the sealed holdout accuracy of KL-only allocation on Qwen3.5-4B below 2.5 bits per weight. On Gemma 4 E2B, the compiler cuts KL divergence 12× below `Q4_K_M` at the same file size; across larger models, it fits a 26.4B mixture-of-experts (MoE) model into 3.9 GB of phone memory, drives bit-exact 4-bit speculative decoding past 368 tok/s on an Apple M5 Max and 1,175 tok/s on an H100, and runs 0.39–4.5 GB local deception monitors.
+LookAtMyQuant is a quantization compiler and multi-platform runtime for Apple Silicon (MLX), NVIDIA GPUs (CUDA), AMD GPUs (ROCm/HIP, in development in this fork), and iOS/macOS (Swift). The compiler measures how much compressing each stored piece of a model hurts its output — measured by Kullback–Leibler (KL) divergence from the full-precision model — then picks a code for each piece so the whole model fits a size budget with the least damage. For low-bit reasoning models where minimizing raw-text KL alone degrades downstream answers, `accuracy_quant.py` adds focused-contest thinking-trace calibration weighting and a three-stage exact-byte allocator that reaches 2.52× to 3.39× the sealed holdout accuracy of KL-only allocation on Qwen3.5-4B below 2.5 bits per weight. On Gemma 4 E2B, the compiler cuts KL divergence 12× below `Q4_K_M` at the same file size; across larger models, it fits a 26.4B mixture-of-experts (MoE) model into 3.9 GB of phone memory, drives bit-exact 4-bit speculative decoding past 368 tok/s on an Apple M5 Max and 1,175 tok/s on an H100, and runs 0.39–4.5 GB local deception monitors.
 
 The papers, methods, and full results live at [lookatmyquant.com](https://lookatmyquant.com/): [LookAtMyQuant compiler](https://lookatmyquant.com/compiler/), [LookAtMyQuant 2](https://lookatmyquant.com/2/), [Encyclopedia of LLM homologies](https://encyclopedia.lookatmyquant.com/), [Sovereign](https://lookatmyquant.com/sovereign/), [Sentinel](https://lookatmyquant.com/sentinel/), and [Decoder harness](https://lookatmyquant.com/decoder-harness/). All published checkpoints are on [Hugging Face](https://huggingface.co/shinmegamiboson). The code is under the MIT license.
+
+## TechMad RDNA fork
+
+This fork tracks the upstream project while developing an AMD execution path. The first hardware target is the Radeon RX 6800 XT (RDNA2, `gfx1030`); Vulkan remains a separate future portability investigation.
+
+- AMD backend work is isolated from the existing NVIDIA CUDA and Apple MLX/Swift paths.
+- The port adapts the existing upstream ROCm contribution to the current codebase.
+- The current branch contains backend and dependency groundwork, but **RX 6800 XT inference has not yet been hardware-qualified**.
+- Triton 3.9 dropped gfx103x support; RDNA2 requires a compatible Triton 3.8.x build or a maintained backport.
+- See [ROCM.md](ROCM.md) for dependencies, platform caveats, and the hardware acceptance gates.
 
 ## Published models
 
