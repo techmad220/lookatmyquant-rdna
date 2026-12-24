@@ -1,4 +1,8 @@
-# LookAtMyQuant on CUDA
+# LookAtMyQuant GPU runtimes
+
+AMD ROCm/HIP installation and RDNA2 qualification status: see [ROCM.md](../ROCM.md). The `runtime_cuda` package name is retained for compatibility; on ROCm, PyTorch still exposes HIP devices through `torch.cuda` and the supported AMD path uses the Triton engine. NVIDIA PTX/native execution, Turbo4 CUDA kernels and NVIDIA telemetry remain NVIDIA-only.
+
+## NVIDIA CUDA runtime
 
 ## Mistral 5 Nano
 
