@@ -140,6 +140,8 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     from .qwen4.codec import QWEN4_MTP_REPO
 
     is_stacked = model_descriptor.adapter == "inkling_stacked"
+    if backend.name == "rocm" and is_stacked:
+        raise RuntimeError("Stacked Inkling has not been ported or qualified for ROCm/HIP yet")
     lamq_torch = (path / "lamq.json").is_file() or (path / "artifact.json").is_file()
     if model_descriptor.adapter == "transformers" and not lamq_torch:
         raise ValueError(
@@ -276,6 +278,11 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
                 loaded.target = None
             return
         if model_descriptor.adapter == "qwen4":
+            if not backend.supports_triton:
+                raise RuntimeError(
+                    f"Qwen4 requires a Triton-compatible backend; {backend.name} "
+                    f"architecture={backend.architecture!r}, Triton={backend.triton_version!r}"
+                )
             import torch
 
             from .qwen4 import Qwen4CUDAModel
@@ -334,6 +341,11 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
         raise ValueError("--drafter (DSpark) uses the NVIDIA-only native engine and is not supported on HIP")
     if engine == "native" and not backend.supports_native_ptx:
         raise ValueError("--engine native requires the NVIDIA CUDA backend")
+    if engine == "triton" and not backend.supports_triton:
+        raise RuntimeError(
+            f"Triton is missing or incompatible with {backend.name} architecture "
+            f"{backend.architecture!r} (installed Triton: {backend.triton_version!r})"
+        )
     if engine == "native" and "experts:nvfp4" in formats:
         raise ValueError("NVFP4 packs require the Triton CUDA engine")
     if engine == "native" and triton_features:
