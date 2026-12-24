@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lookatmyquant"
 version = "0.8.12"
-description = "Quantization compiler and Apple Silicon (MLX) / NVIDIA CUDA runtimes for trellis-quantized models, speculative decoding, and Sentinel monitoring"
+description = "Adaptive quantization compiler with Apple Silicon, NVIDIA CUDA, and AMD ROCm/HIP runtimes for trellis-quantized models, speculative decoding, and Sentinel monitoring"
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"
-keywords = ["quantization", "llm", "mlx", "cuda", "speculative-decoding", "trellis", "moe"]
+keywords = ["quantization", "llm", "mlx", "cuda", "rocm", "hip", "amd", "speculative-decoding", "trellis", "moe"]
 dependencies = [
     "numpy",
     "pillow",
@@ -23,7 +23,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://lookatmyquant.com"
-Repository = "https://github.com/ShinMegamiBoson/lookatmyquant"
+Repository = "https://github.com/techmad220/lookatmyquant-rdna"
 Models = "https://huggingface.co/shinmegamiboson"
 
 [project.optional-dependencies]
@@ -39,6 +39,12 @@ compiler = [
 # tests also need transformers from git main, the first with Inkling2Loop.
 cuda = [
     "torch==2.14.0",
+    "transformers==5.16.1",
+    "safetensors==0.8.0",
+]
+# AMD ROCm: install the matching ROCm PyTorch wheel from AMD first, then install this extra.
+# PyTorch is intentionally omitted: PyPI's default torch wheel is not the ROCm build.
+rocm = [
     "transformers==5.16.1",
     "safetensors==0.8.0",
 ]
