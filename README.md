@@ -4,6 +4,23 @@
 
 LookAtMyQuant is a quantization compiler and multi-platform runtime for Apple Silicon (MLX), NVIDIA GPUs (CUDA), and iOS/macOS (Swift). The compiler measures how much compressing each stored piece of a model hurts its output — measured by Kullback–Leibler (KL) divergence from the full-precision model — then picks a code for each piece so the whole model fits a size budget with the least damage. For low-bit reasoning models where minimizing raw-text KL alone degrades downstream answers, `accuracy_quant.py` adds focused-contest thinking-trace calibration weighting and a three-stage exact-byte allocator that reaches 2.52× to 3.39× the sealed holdout accuracy of KL-only allocation on Qwen3.5-4B below 2.5 bits per weight. On Gemma 4 E2B, the compiler cuts KL divergence 12× below `Q4_K_M` at the same file size; across larger models, it fits a 26.4B mixture-of-experts (MoE) model into 3.9 GB of phone memory, drives bit-exact 4-bit speculative decoding past 368 tok/s on an Apple M5 Max and 1,175 tok/s on an H100, and runs 0.39–4.5 GB local deception monitors.
 
+## TechMad fork: AMD and Vulkan development
+
+This repository is the `techmad220` fork of [ShinMegamiBoson/LookAtMyQuant](https://github.com/ShinMegamiBoson/lookatmyquant). The upstream project remains the source of the existing Apple Silicon MLX/Swift and NVIDIA CUDA implementations; this fork is where AMD and Vulkan portability work will be developed and validated.
+
+### Fork scope
+
+- **AMD RDNA2 first:** investigate a supported execution path for the Radeon RX 6800 XT (`gfx1030`), prioritizing the smallest supported model/runtime before attempting larger checkpoints.
+- **Vulkan portability:** evaluate a Vulkan backend as a separate, hardware-portable path rather than assuming ROCm support implies Vulkan support.
+- **Preserve upstream behavior:** keep MLX, Swift, and CUDA paths intact. AMD-specific code and dependencies must remain isolated so existing platforms do not regress.
+- **Measure before claiming support:** a backend is not considered supported until it builds on the target environment, passes correctness tests against a reference path, completes real inference, and has documented memory/performance results.
+
+### Current fork status
+
+The fork currently contains the upstream codebase. **AMD ROCm/HIP and Vulkan support are development targets, not implemented or qualified capabilities yet.** No compatibility or performance claims are made for AMD hardware at this stage.
+
+The initial contribution will be deliberately narrow: select a small model/runtime path, establish a reproducible baseline, implement the smallest viable AMD backend slice, and add automated correctness/build checks before expanding model coverage.
+
 The papers, methods, and full results live at [lookatmyquant.com](https://lookatmyquant.com/): [LookAtMyQuant compiler](https://lookatmyquant.com/compiler/), [LookAtMyQuant 2](https://lookatmyquant.com/2/), [Encyclopedia of LLM homologies](https://encyclopedia.lookatmyquant.com/), [Sovereign](https://lookatmyquant.com/sovereign/), [Sentinel](https://lookatmyquant.com/sentinel/), and [Decoder harness](https://lookatmyquant.com/decoder-harness/). All published checkpoints are on [Hugging Face](https://huggingface.co/shinmegamiboson). The code is under the MIT license.
 
 ## Published models
