@@ -82,7 +82,7 @@ def _triton_compatible(architecture: str | None, version: str | None) -> bool:
             major, minor = int(parts[0]), int(parts[1])
         except (ValueError, IndexError):
             return False
-        return (major, minor) < (3, 9)
+        return (major, minor) == (3, 8)
     return True
 
 
@@ -128,7 +128,7 @@ def detect_backends(*, include_cpu: bool = True) -> tuple[BackendInfo, ...]:
                     supports_triton=triton,
                     triton_version=triton_version,
                     supports_native_ptx=not hip,
-                    supports_graph_capture=hasattr(getattr(torch, "cuda", None), "CUDAGraph"),
+                    supports_graph_capture=(not hip and hasattr(getattr(torch, "cuda", None), "CUDAGraph")),
                     supports_bf16_dot=bf16,
                 ))
     try:
