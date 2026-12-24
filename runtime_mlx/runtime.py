@@ -206,10 +206,10 @@ def resolve_path(path_or_repo: str | Path) -> Path:
 
 def detect_format(path: str | Path) -> str:
     """Identify the quantization layout using the shared model metadata layer."""
-    from runtime_core import inspect_model
+    from runtime_core import resolve_model
 
     directory = Path(path)
-    model = inspect_model(directory)
+    model = resolve_model(directory)
     if model.adapter == "opgraph":
         return "opgraph-packed-1"
     if model.adapter == "transformers" and (directory / "lamq.json").is_file():
