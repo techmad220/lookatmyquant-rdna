@@ -40,6 +40,7 @@ def _fake_torch(*, hip=None, cuda_available=True, device_name="Test GPU", arch="
 def test_detects_rdna2_as_rocm_and_uses_safe_precision_capability(monkeypatch):
     monkeypatch.setattr(backends, "_torch_module", lambda: _fake_torch(hip="6.2.0", arch="gfx1030"))
     monkeypatch.setattr(backends, "_triton_available", lambda: True)
+    monkeypatch.setattr(backends, "_triton_version", lambda: "3.8.0")
     monkeypatch.setattr(backends, "find_spec", lambda name: None)
     found = detect_backends()
     gpu = next(item for item in found if item.name != "cpu")
@@ -139,3 +140,11 @@ def test_inspects_inkling_split_artifacts(tmp_path):
     model = inspect_model(tmp_path)
     assert model.adapter == "inkling"
     assert model.format_id == "inkling2-split"
+
+
+
+def test_rdna2_rejects_triton_39_without_a_gfx10_backport(monkeypatch):
+    monkeypatch.setattr(backends, "_triton_available", lambda: True)
+    assert not backends._triton_compatible("gfx1030", "3.9.0")
+    assert backends._triton_compatible("gfx1030", "3.8.1")
+    assert backends._triton_compatible("gfx1200", "3.9.0")
