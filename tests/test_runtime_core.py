@@ -51,6 +51,8 @@ def test_detects_rdna2_as_rocm_and_uses_safe_precision_capability(monkeypatch):
     assert gpu.supports_triton
     assert not gpu.supports_native_ptx
     assert not gpu.supports_bf16_dot
+    assert not gpu.supports_graph_capture
+    assert gpu.triton_version == "3.8.0"
 
 
 def test_cuda_alias_resolves_to_hip_when_torch_is_rocm(monkeypatch):
@@ -146,5 +148,6 @@ def test_inspects_inkling_split_artifacts(tmp_path):
 def test_rdna2_rejects_triton_39_without_a_gfx10_backport(monkeypatch):
     monkeypatch.setattr(backends, "_triton_available", lambda: True)
     assert not backends._triton_compatible("gfx1030", "3.9.0")
+    assert not backends._triton_compatible("gfx1030", "3.7.1")
     assert backends._triton_compatible("gfx1030", "3.8.1")
     assert backends._triton_compatible("gfx1200", "3.9.0")
