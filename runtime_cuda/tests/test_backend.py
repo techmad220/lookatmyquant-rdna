@@ -27,3 +27,26 @@ def test_require_nvidia_and_pick(monkeypatch):
 def test_no_top_level_torch_import():
     lines = Path(_backend.__file__).read_text().splitlines()
     assert not any(line.startswith(("import torch", "from torch")) for line in lines)
+
+
+def test_rdna2_uses_ieee_precision(monkeypatch):
+    monkeypatch.setattr("runtime_cuda._backend.IS_HIP", True)
+    monkeypatch.setattr("runtime_cuda._backend.gpu_arch", lambda device=None: "gfx1030")
+    assert _backend.dot_precision() == "ieee"
+
+
+def test_newer_amd_uses_bf16x3(monkeypatch):
+    monkeypatch.setattr("runtime_cuda._backend.IS_HIP", True)
+    monkeypatch.setattr("runtime_cuda._backend.gpu_arch", lambda device=None: "gfx1200")
+    assert _backend.dot_precision() == "bf16x3"
+
+
+def test_unknown_amd_arch_uses_safe_ieee(monkeypatch):
+    monkeypatch.setattr("runtime_cuda._backend.IS_HIP", True)
+    monkeypatch.setattr("runtime_cuda._backend.gpu_arch", lambda device=None: None)
+    assert _backend.dot_precision() == "ieee"
+
+
+def test_nvidia_keeps_tf32x3(monkeypatch):
+    monkeypatch.setattr("runtime_cuda._backend.IS_HIP", False)
+    assert _backend.dot_precision() == "tf32x3"
