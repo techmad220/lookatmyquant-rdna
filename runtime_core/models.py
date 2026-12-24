@@ -1,0 +1,185 @@
+"""Model-format and architecture discovery for backend-independent dispatch.
+
+A model architecture (Qwen, Llama, Gemma) is distinct from its quantized
+artifact format (Qwen4-packed, Inkling packed, and so on). Specialized formats
+can require specialized kernels; ordinary Transformers checkpoints use the
+generic adapter when their config is recognizable.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+
+@dataclass(frozen=True)
+class ModelDescriptor:
+    path: Path
+    adapter: str
+    family: str
+    architecture: str | None
+    format_id: str | None
+    modalities: tuple[str, ...]
+    manifest: dict[str, Any]
+    config: dict[str, Any]
+
+    @property
+    def is_packed(self) -> bool:
+        return self.format_id is not None
+
+
+@dataclass(frozen=True)
+class ModelAdapter:
+    name: str
+    priority: int
+    matcher: Callable[[ModelDescriptor], bool]
+    description: str = ""
+
+
+class ModelRegistry:
+    """Extensible, deterministic registry for model artifact adapters."""
+
+    def __init__(self) -> None:
+        self._adapters: list[ModelAdapter] = []
+
+    def register(self, adapter: ModelAdapter) -> None:
+        if any(item.name == adapter.name for item in self._adapters):
+            raise ValueError(f"Model adapter {adapter.name!r} is already registered")
+        self._adapters.append(adapter)
+        self._adapters.sort(key=lambda item: (-item.priority, item.name))
+
+    def resolve(self, descriptor: ModelDescriptor) -> str:
+        for adapter in self._adapters:
+            if adapter.matcher(descriptor):
+                return adapter.name
+        raise UnsupportedModelError(
+            f"No model adapter accepts format={descriptor.format_id!r}, "
+            f"architecture={descriptor.architecture!r}"
+        )
+
+    @property
+    def adapters(self) -> tuple[ModelAdapter, ...]:
+        return tuple(self._adapters)
+
+
+class UnsupportedModelError(ValueError):
+    """A model artifact is valid JSON but has no registered loader."""
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Cannot read model metadata {path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"Model metadata {path} must contain a JSON object")
+    return value
+
+
+def inspect_model(path: str | Path) -> ModelDescriptor:
+    """Inspect local model metadata without loading weights or importing ML frameworks."""
+    root = Path(path).expanduser().resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f"Model directory does not exist: {root}")
+    manifest = _read_json(root / "manifest.json")
+    config = _read_json(root / "config.json")
+    artifact = _read_json(root / "artifact.json")
+    lamq = _read_json(root / "lamq.json")
+
+    raw_format = manifest.get("format") or artifact.get("format") or lamq.get("format")
+    format_id = str(raw_format) if raw_format else None
+    architecture = config.get("model_type")
+    if architecture is None:
+        architectures = config.get("architectures")
+        if isinstance(architectures, list) and architectures:
+            architecture = str(architectures[0])
+    architecture = str(architecture).lower() if architecture else None
+
+    if format_id and format_id.startswith("inkling-stacked"):
+        adapter, family = "inkling_stacked", "inkling"
+    elif format_id and format_id.startswith("inkling2-packed"):
+        adapter, family = "inkling", "inkling"
+    elif format_id and format_id.startswith("qwen4-packed"):
+        adapter, family = "qwen4", "qwen"
+    elif format_id and format_id.startswith("turbo4-packed"):
+        adapter, family = "turbo4", "qwen"
+    elif format_id in ("qwen4-mtp-1", "qwen4-drafter-nvfp4r-1", "qwen4-vision-1"):
+        adapter, family = "companion", "qwen"
+    elif artifact or lamq:
+        adapter, family = "transformers", architecture or "transformers"
+    elif manifest:
+        adapter, family = "unknown_packed", architecture or "unknown"
+    elif config:
+        adapter, family = "transformers", architecture or "transformers"
+    else:
+        raise UnsupportedModelError(
+            f"{root} has no manifest.json, config.json, artifact.json, or lamq.json"
+        )
+
+    modalities = ["text"]
+    if format_id and "vision" in format_id.lower():
+        modalities.append("image")
+    if config.get("vision_config") or config.get("image_token_id") is not None:
+        if "image" not in modalities:
+            modalities.append("image")
+    if config.get("audio_config") or config.get("audio_token_id") is not None:
+        modalities.append("audio")
+
+    return ModelDescriptor(
+        path=root,
+        adapter=adapter,
+        family=family,
+        architecture=architecture,
+        format_id=format_id,
+        modalities=tuple(modalities),
+        manifest=manifest,
+        config=config,
+    )
+
+
+def default_registry() -> ModelRegistry:
+    registry = ModelRegistry()
+    registry.register(ModelAdapter(
+        "inkling_stacked", 100, lambda model: model.adapter == "inkling_stacked",
+        "Specialized stacked Inkling packed format",
+    ))
+    registry.register(ModelAdapter(
+        "inkling", 90, lambda model: model.adapter == "inkling",
+        "Specialized Inkling packed format",
+    ))
+    registry.register(ModelAdapter(
+        "qwen4", 90, lambda model: model.adapter == "qwen4",
+        "Specialized Qwen4 packed format",
+    ))
+    registry.register(ModelAdapter(
+        "turbo4", 90, lambda model: model.adapter == "turbo4",
+        "Specialized Turbo4 packed format",
+    ))
+    registry.register(ModelAdapter(
+        "companion", 90, lambda model: model.adapter == "companion",
+        "Model companion artifact (vision or speculative drafter)",
+    ))
+    registry.register(ModelAdapter(
+        "transformers", 10,
+        lambda model: model.adapter == "transformers" and model.architecture is not None,
+        "Generic Transformers architecture adapter",
+    ))
+    return registry
+
+
+DEFAULT_MODEL_REGISTRY = default_registry()
+
+
+def resolve_model(path: str | Path, registry: ModelRegistry = DEFAULT_MODEL_REGISTRY) -> ModelDescriptor:
+    descriptor = inspect_model(path)
+    adapter = registry.resolve(descriptor)
+    if adapter != descriptor.adapter:
+        descriptor = ModelDescriptor(
+            path=descriptor.path, adapter=adapter, family=descriptor.family,
+            architecture=descriptor.architecture, format_id=descriptor.format_id,
+            modalities=descriptor.modalities, manifest=descriptor.manifest, config=descriptor.config,
+        )
+    return descriptor
