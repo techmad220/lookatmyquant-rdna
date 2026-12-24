@@ -283,6 +283,11 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
                     f"Qwen4 requires a Triton-compatible backend; {backend.name} "
                     f"architecture={backend.architecture!r}, Triton={backend.triton_version!r}"
                 )
+            if not backend.supports_graph_capture:
+                raise RuntimeError(
+                    f"Qwen4 currently requires graph capture, which is not qualified on {backend.name}; "
+                    "use a supported backend until a graph-free decode path is available"
+                )
             import torch
 
             from .qwen4 import Qwen4CUDAModel
