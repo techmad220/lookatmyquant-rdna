@@ -6,6 +6,10 @@ LookAtMyQuant is a quantization compiler and multi-platform runtime for Apple Si
 
 The papers, methods, and full results live at [lookatmyquant.com](https://lookatmyquant.com/): [LookAtMyQuant compiler](https://lookatmyquant.com/compiler/), [LookAtMyQuant 2](https://lookatmyquant.com/2/), [Encyclopedia of LLM homologies](https://encyclopedia.lookatmyquant.com/), [Sovereign](https://lookatmyquant.com/sovereign/), [Sentinel](https://lookatmyquant.com/sentinel/), and [Decoder harness](https://lookatmyquant.com/decoder-harness/). All published checkpoints are on [Hugging Face](https://huggingface.co/shinmegamiboson). The code is under the MIT license.
 
+## Runtime architecture
+
+The shared hardware/model adapter architecture is documented in [ARCHITECTURE.md](ARCHITECTURE.md). It separates model metadata from GPU discovery and execution backends.
+
 ## TechMad RDNA fork
 
 This fork tracks the upstream project while developing an AMD execution path. The first hardware target is the Radeon RX 6800 XT (RDNA2, `gfx1030`); Vulkan remains a separate future portability investigation.
