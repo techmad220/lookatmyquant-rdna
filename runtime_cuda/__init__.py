@@ -89,11 +89,11 @@ class LoadedModel:
 
 
 def _ordinal(device):
-    if device == "cuda" or device is None:
+    if device is None or device in ("cuda", "hip", "rocm", "cpu"):
         return 0
-    match = re.fullmatch(r"(?:cuda:)?([0-9]+)", str(device))
+    match = re.fullmatch(r"(?:cuda|hip|rocm):([0-9]+)", str(device))
     if match is None:
-        raise ValueError(f"Expected a CUDA device, got {device!r}")
+        raise ValueError(f"Expected cuda, hip, rocm, or an indexed device, got {device!r}")
     return int(match[1])
 
 
@@ -112,7 +112,7 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
                automaton_profile=None):
     """Open a packed CUDA decoder and tokenizer. Qwen4 resolves its companion on the first image by default."""
     import os
-    from . import _backend
+    from runtime_core import inspect_model, resolve_backend
 
     if engine not in ("auto", "native", "triton"):
         raise ValueError(f"Unknown CUDA engine {engine!r}")
@@ -120,19 +120,26 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
 
     eff_codec = resolve_codec(codec)
     selected_kv = global_kv if global_kv is not None else (os.environ.get("LAMQ_CUDA_GLOBAL_KV") or os.environ.get("LAMQ_GLOBAL_KV"))
-    ordinal = 0 if device == "cpu" else _ordinal(device)
+    ordinal = _ordinal(device)
+    if device == "cpu":
+        backend = resolve_backend("cpu")
+    else:
+        match = re.fullmatch(r"(cuda|hip|rocm)(?::[0-9]+)?", str(device))
+        if match is None:
+            raise ValueError(f"Unsupported device {device!r}; use cuda, hip, rocm, or cpu")
+        backend = resolve_backend(match.group(1), device_index=ordinal)
     path = resolve_with_hub_cache(path_or_repo, lambda source: resolve_path(source, revision=revision), revision=revision)
     from transformers import AutoTokenizer
 
-    manifest_path = path / "manifest.json"
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    model_descriptor = inspect_model(path)
+    manifest = model_descriptor.manifest
     from .inkling.stacked.presets import (
         resolve_stacked_preset,
         validate_stacked_options,
     )
     from .qwen4.codec import QWEN4_MTP_REPO
 
-    is_stacked = str(manifest.get("format", "")).startswith("inkling-stacked")
+    is_stacked = model_descriptor.adapter == "inkling_stacked"
     lamq_torch = (path / "lamq.json").is_file() or (path / "artifact.json").is_file()
     bounded = parse_bounded_kv_config(selected_kv)
     active = automaton_profile not in (None, "off", "stock")
@@ -146,10 +153,10 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
         if drafter not in (None, False, "none"):
             raise ValueError("--automaton-profile is incompatible with --drafter or --mtp")
         drafter = False
-        if str(manifest.get("format", "")).startswith("turbo4-packed"):
+        if model_descriptor.adapter == "turbo4":
             active_profile(automaton_profile, "qwen35")
         elif not lamq_torch:
-            qwen4 = str(manifest.get("format", "")).startswith("qwen4-packed")
+            qwen4 = model_descriptor.adapter == "qwen4"
             if not qwen4 and engine == "native":
                 raise ValueError("--automaton-profile requires the Inkling Triton engine")
             active_profile(automaton_profile, "qwen4" if qwen4 else "inkling2")
@@ -164,9 +171,9 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     if is_stacked and drafter not in (None, False, "none"):
         raise ValueError("--drafter is unavailable for stacked Inkling")
 
-    if drafter in ("mtp", QWEN4_MTP_REPO) and not str(manifest.get("format", "")).startswith("qwen4-packed"):
+    if drafter in ("mtp", QWEN4_MTP_REPO) and model_descriptor.adapter != "qwen4":
         raise ValueError("Native Qwen4 MTP requires a packed Qwen4 text model")
-    if (vision not in (None, "auto") or vision_mode != "auto") and not str(manifest.get("format", "")).startswith("qwen4-packed"):
+    if (vision not in (None, "auto") or vision_mode != "auto") and model_descriptor.adapter != "qwen4":
         raise ValueError("Vision requires a Qwen4 packed text model")
     if is_stacked:
         if adapter is not None:
@@ -241,8 +248,9 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
             raise ValueError("Pass the packed Qwen4 text model as the model and its drafter with --drafter")
         if manifest.get("format") == "qwen4-vision-1":
             raise ValueError("Pass the packed Qwen4 text model as the model and the vision bundle with --vision")
-        if str(manifest.get("format", "")).startswith("turbo4-packed"):
-            _backend.require_nvidia("Turbo4 (turbo4-packed manifests)")
+        if model_descriptor.adapter == "turbo4":
+            if not backend.supports_native_ptx:
+                raise ValueError("Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend")
             import torch
 
             from .turbo4 import Turbo4CUDAEngine
@@ -262,7 +270,7 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
             finally:
                 loaded.target = None
             return
-        if str(manifest.get("format", "")).startswith("qwen4-packed"):
+        if model_descriptor.adapter == "qwen4":
             import torch
 
             from .qwen4 import Qwen4CUDAModel
@@ -316,11 +324,11 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     )
     needs_triton = bool(triton_features) or compressed_kv
     if engine == "auto":
-        engine = "triton" if _backend.IS_HIP else ("native" if drafter is not None and not needs_triton else "triton")
-    if _backend.IS_HIP and drafter is not None:
+        engine = "triton" if backend.name == "rocm" else ("native" if drafter is not None and not needs_triton else "triton")
+    if backend.name == "rocm" and drafter is not None:
         raise ValueError("--drafter (DSpark) uses the NVIDIA-only native engine and is not supported on HIP")
-    if engine == "native":
-        _backend.require_nvidia("--engine native")
+    if engine == "native" and not backend.supports_native_ptx:
+        raise ValueError("--engine native requires the NVIDIA CUDA backend")
     if engine == "native" and "experts:nvfp4" in formats:
         raise ValueError("NVFP4 packs require the Triton CUDA engine")
     if engine == "native" and triton_features:
