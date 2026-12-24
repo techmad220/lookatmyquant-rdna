@@ -136,9 +136,14 @@ def resolve_backend(requested: str = "auto", *, device_index: int | None = None)
         if candidates:
             return candidates[0]
         return next(item for item in available if item.name == "cpu")
-    if key in ("cuda", "hip", "rocm"):
-        wanted = "rocm" if key in ("hip", "rocm") else "cuda"
-        candidates = [item for item in available if item.name == wanted]
+    if key in ("cuda", "nvidia", "hip", "rocm"):
+        if key in ("hip", "rocm"):
+            candidates = [item for item in available if item.name == "rocm"]
+        elif key == "nvidia":
+            candidates = [item for item in available if item.name == "cuda"]
+        else:
+            # PyTorch calls both CUDA and HIP devices "cuda" in its public API.
+            candidates = [item for item in available if item.name in ("cuda", "rocm")]
         if not candidates:
             raise BackendUnavailableError(
                 f"{requested} was requested, but no matching PyTorch GPU backend is available"
@@ -147,7 +152,7 @@ def resolve_backend(requested: str = "auto", *, device_index: int | None = None)
         for item in candidates:
             if item.device_index == index:
                 return item
-        raise BackendUnavailableError(f"{wanted} device index {index} is not available")
+        raise BackendUnavailableError(f"{requested} device index {index} is not available")
     if key in ("metal", "mlx"):
         for item in available:
             if item.name == "metal":
