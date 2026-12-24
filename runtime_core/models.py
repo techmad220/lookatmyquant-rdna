@@ -88,8 +88,11 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
     config = _read_json(root / "config.json")
     artifact = _read_json(root / "artifact.json")
     lamq = _read_json(root / "lamq.json")
+    split = _read_json(root / "split.json")
 
     raw_format = manifest.get("format") or artifact.get("format") or lamq.get("format")
+    if raw_format is None and split.get("format") in ("inkling2-split-v1", "inkling2-split-v2"):
+        raw_format = "inkling2-split"
     format_id = str(raw_format) if raw_format else None
     if artifact and format_id is None:
         format_id = "opgraph-packed-1"
@@ -104,7 +107,7 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
 
     if format_id and format_id.startswith("inkling-stacked"):
         adapter, family = "inkling_stacked", "inkling"
-    elif format_id and format_id.startswith("inkling2-packed"):
+    elif format_id and (format_id.startswith("inkling2-packed") or format_id == "inkling2-split"):
         adapter, family = "inkling", "inkling"
     elif format_id and format_id.startswith("qwen4-packed"):
         adapter, family = "qwen4", "qwen"
