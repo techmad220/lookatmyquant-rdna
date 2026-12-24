@@ -20,7 +20,8 @@ This is an incremental refactor, not a claim that every combination is already s
 - `runtime_core.backends.detect_backends()` detects PyTorch CUDA and ROCm/HIP devices, Apple MLX/Metal, and CPU.
 - PyTorch intentionally calls AMD HIP devices `cuda:N`; `BackendInfo.name` still reports `rocm`, so vendor-specific behavior is not inferred from the framework device string.
 - `resolve_backend("cuda")` is a compatibility alias for the active PyTorch GPU backend. Use `resolve_backend("nvidia")` when NVIDIA is specifically required, or `resolve_backend("rocm")` for AMD.
-- Native PTX is exposed only as an NVIDIA capability. Triton availability and architecture-specific BF16-dot capability are reported separately.
+- Native PTX is exposed only as an NVIDIA capability. Triton availability is checked against the installed version and GPU architecture; RDNA2 gfx10 is accepted only with Triton 3.8.x. Architecture-specific BF16-dot capability is reported separately.
+- CUDA graph capture is not advertised on HIP until it is qualified. Qwen4 is gated on this capability because its current decode path captures graphs; a graph-free path is a separate portability task.
 - Vulkan is explicitly reported as not implemented. It is not advertised as usable merely because the host has Vulkan drivers.
 
 ### Models
@@ -28,7 +29,7 @@ This is an incremental refactor, not a claim that every combination is already s
 - `runtime_core.models.inspect_model()` reads local metadata only; it does not load tensors.
 - `ModelRegistry` allows new format/architecture adapters to be registered without editing the metadata parser.
 - Existing specialized artifact families are identified independently: Inkling, stacked Inkling, Qwen4, Turbo4, Mistral 5 Nano, DeepSeek V4.1, companion artifacts and OpGraph.
-- Generic `lamq.json` and `artifact.json` models use the Transformers model config to construct a supported causal-LM architecture through `AutoConfig` and `AutoModelForCausalLM`. This is the existing broad architecture path; it is not a promise that every Transformers architecture or modality is supported.
+- Generic `lamq.json` and `artifact.json` models use the Transformers model config to construct a supported text causal-LM architecture through `AutoConfig` and `AutoModelForCausalLM`. This is the existing broad architecture path; it is not a promise that every Transformers architecture or modality is supported.
 - Quantized storage formats remain distinct. A model adapter must reject unknown tensor layouts instead of guessing how to decode them.
 
 ### Existing execution lanes
