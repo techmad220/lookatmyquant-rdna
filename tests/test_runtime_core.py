@@ -100,8 +100,9 @@ def test_inspects_generic_transformers_architecture(tmp_path):
 def test_artifact_json_is_recognized_as_opgraph_packed(tmp_path):
     (tmp_path / "artifact.json").write_text(json.dumps({"version": 1}))
     model = inspect_model(tmp_path)
-    assert model.adapter == "transformers"
+    assert model.adapter == "opgraph"
     assert model.format_id == "opgraph-packed-1"
+    assert resolve_model(tmp_path).adapter == "opgraph"
 
 
 def test_model_registry_can_be_extended_for_new_architectures(tmp_path):
@@ -123,3 +124,18 @@ def test_unknown_packed_format_fails_explicitly(tmp_path):
     assert model.adapter == "unknown_packed"
     with pytest.raises(ValueError, match="No model adapter"):
         resolve_model(tmp_path)
+
+
+
+def test_inspects_mistral5_and_deepseek_as_distinct_model_families(tmp_path):
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": "mistral5-nano-lamq-v1"}))
+    assert inspect_model(tmp_path).adapter == "mistral5"
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": "deepseek-v41-lamq-v1"}))
+    assert inspect_model(tmp_path).adapter == "deepseek"
+
+
+def test_inspects_inkling_split_artifacts(tmp_path):
+    (tmp_path / "split.json").write_text(json.dumps({"format": "inkling2-split-v2"}))
+    model = inspect_model(tmp_path)
+    assert model.adapter == "inkling"
+    assert model.format_id == "inkling2-split"
