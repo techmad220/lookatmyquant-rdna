@@ -324,7 +324,7 @@ def rht(x: torch.Tensor, signs: torch.Tensor, out: bool, mask: torch.Tensor | No
         _rht_kernel[(S * T, triton.cdiv(b, 16), a // IB)](
             x2, signs, A, B, y, t_div, x2.stride(0), y.stride(0), signs.stride(0),
             1.0 / math.sqrt(n), a=a, b=b, BP=max(16, triton.next_power_of_2(b)), IB=IB, KC=min(a, 32), OUT=out,
-            PREC=_backend.pick("tf32x3", "bf16x3"), Mask=mask,
+            PREC=_backend.dot_precision(x.device), Mask=mask,
             num_warps=4,
         )
     return y.reshape(shape)
