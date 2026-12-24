@@ -110,9 +110,9 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
                vision=None, vision_mode="auto", adapter=None, memory_preset=None, cache_mb=None,
                hot_fraction=None, cpu_cache_mb=None, cpu_cold_compute=False, head_topk=None, prefetch=True,
                automaton_profile=None):
-    """Open a packed CUDA decoder and tokenizer. Qwen4 resolves its companion on the first image by default."""
+    """Open a packed model through the selected PyTorch backend. Qwen4 resolves its companion on first image."""
     import os
-    from runtime_core import inspect_model, resolve_backend
+    from runtime_core import resolve_backend, resolve_model
 
     if engine not in ("auto", "native", "triton"):
         raise ValueError(f"Unknown CUDA engine {engine!r}")
@@ -131,7 +131,7 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     path = resolve_with_hub_cache(path_or_repo, lambda source: resolve_path(source, revision=revision), revision=revision)
     from transformers import AutoTokenizer
 
-    model_descriptor = inspect_model(path)
+    model_descriptor = resolve_model(path)
     manifest = model_descriptor.manifest
     from .inkling.stacked.presets import (
         resolve_stacked_preset,
@@ -141,6 +141,11 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
 
     is_stacked = model_descriptor.adapter == "inkling_stacked"
     lamq_torch = (path / "lamq.json").is_file() or (path / "artifact.json").is_file()
+    if model_descriptor.adapter == "transformers" and not lamq_torch:
+        raise ValueError(
+            "Generic Transformers architectures must be exported as a LookAtMyQuant lamq.json "
+            "or artifact.json pack before using this runtime"
+        )
     bounded = parse_bounded_kv_config(selected_kv)
     active = automaton_profile not in (None, "off", "stock")
     if active:
