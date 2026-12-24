@@ -433,7 +433,7 @@ def _benchmark_args(bench, short, bench_device):
     if short:
         prompt.add_argument("text", nargs="?")
     prompt.add_argument("--tokens", type=int, nargs="+")
-    bench.add_argument("--device", default=bench_device if short else "cuda", help="auto, cuda/cuda:N, hip/rocm, cpu, or mlx on Apple silicon")
+    bench.add_argument("--device", default=bench_device if short else "cuda", help="cuda/cuda:N, hip/rocm, cpu, or mlx on Apple silicon")
     bench.add_argument("--engine", choices=("auto", "native", "triton"), default="auto")
     bench.add_argument("--revision")
     bench.add_argument("--max-tokens", "-n", type=int, default=32)
