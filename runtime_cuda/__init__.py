@@ -1,4 +1,4 @@
-"""Text inference and LoRA training for LookAtMyQuant models on NVIDIA CUDA."""
+"""Text inference and LoRA training for LookAtMyQuant models on PyTorch CUDA/HIP backends."""
 from __future__ import annotations
 
 import json
