@@ -210,7 +210,7 @@ def detect_format(path: str | Path) -> str:
 
     directory = Path(path)
     model = inspect_model(directory)
-    if model.adapter == "transformers" and (directory / "artifact.json").is_file():
+    if model.adapter == "opgraph":
         return "opgraph-packed-1"
     if model.adapter == "transformers" and (directory / "lamq.json").is_file():
         return "lamq"
