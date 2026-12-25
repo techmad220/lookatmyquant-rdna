@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any, Iterator, Sequence
 import torch
 from runtime_mlx.runtime import match_prompt, prefill_checkpoints, store_prompt
 
+from .. import _backend
+
 if TYPE_CHECKING:
     from .model import Inkling2Cache, Inkling2LoopPacked
 
@@ -27,8 +29,9 @@ class GreedyDecodeGraph:
         self.tok = torch.zeros(1, dtype=torch.long, device=dev)
         self.out = torch.zeros(max_steps + 1, dtype=torch.long, device=dev)
         self.step = torch.zeros(1, dtype=torch.long, device=dev)
-        if cache.uses_two_tier_kv:
+        if cache.uses_two_tier_kv or not _backend.graph_capture_qualified():
             # Two-tier K2V1 uses dynamic host LRU + async copy_stream prefetch, so run eagerly.
+            # HIP also runs eagerly: graph capture is unqualified there.
             self.graph: torch.cuda.CUDAGraph | None = None
             return
         with torch.cuda.device(dev):

@@ -16,6 +16,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from runtime_cuda import _backend
 from runtime_mlx._bounded_common import (
     _VOTE_ELEMENTS,
     BinaryIndex,
@@ -1428,6 +1429,7 @@ class BoundedRecallSessionTorch(RecallSession):
         try:
             if (
                 not runner.disabled
+                and _backend.graph_capture_qualified()
                 and 1 <= len(ids) <= runner.sizes[-1]
                 and (cache is None or runner.eligible(cache, len(ids)))
             ):

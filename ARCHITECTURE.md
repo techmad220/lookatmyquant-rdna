@@ -44,6 +44,10 @@ This is an incremental refactor, not a claim that every combination is already s
 
 Contract: `allocate`/`free` (tracked, double free is an error), `memory_report` (live bytes, peak, device free/total where reported), `create_stream`/`synchronize`, `register_op`/`dispatch` (unknown ops raise `ProviderUnsupportedError`; a `CancelToken` is checked before each dispatch), `capture_graph` (only when `BackendInfo.supports_graph_capture`; refused on HIP until qualified), and `close` (frees every live buffer, idempotent, later calls raise `ProviderClosedError`). A HIP device is never treated as NVIDIA because PyTorch names it `cuda:N`: providers read `BackendInfo` flags, not device strings.
 
+### CUDA API inventory
+
+`python -m runtime_core.cuda_inventory` statically classifies every direct CUDA API site in `runtime_cuda` as portable (torch.cuda APIs ROCm implements with the same meaning), provider-specific (graph capture, compute-capability numbers) or NVIDIA-only (driver API/PTX, cupy/NVRTC, inline CUDA C++, nvidia-smi, `tl.extra.cuda`). Every non-portable file must name its gate in `NVIDIA_ONLY_GATES` or `PROVIDER_SPECIFIC_GATES`, and the test suite fails if a site is unclassified or a gate's text disappears. On HIP, graph capture falls back to eager (`_backend.graph_capture_qualified()`), and NVIDIA compute-capability comparisons exclude HIP, which reports gfx1030 as (10, 3).
+
 ### Existing execution lanes
 
 | Lane | Current responsibility | Portability |

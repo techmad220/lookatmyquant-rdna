@@ -30,6 +30,12 @@ def require_nvidia(feature: str) -> None:
         raise ValueError(f"{feature} is NVIDIA-only and is not supported on HIP (AMD ROCm)")
 
 
+def graph_capture_qualified() -> bool:
+    """CUDA graphs are qualified on NVIDIA only. HIP graphs stay off until hardware qualification,
+    matching BackendInfo.supports_graph_capture; callers fall back to eager execution."""
+    return not IS_HIP
+
+
 def pick(nvidia, hip):
     """Return the value for the active backend."""
     return hip if IS_HIP else nvidia
