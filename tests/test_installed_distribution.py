@@ -19,7 +19,7 @@ def test_install_from_wheel(tmp_path):
     pytest.importorskip("setuptools", minversion="70.1")
     source = tmp_path / "source"
     source.mkdir()
-    for name in ("runtime_mlx", "runtime_cuda", "opgraph", "deepseek_v41"):
+    for name in ("runtime_core", "runtime_mlx", "runtime_cuda", "opgraph", "deepseek_v41"):
         shutil.copytree(
             ROOT / name, source / name,
             ignore=shutil.ignore_patterns("__pycache__", "ref", ".pytest_cache"),

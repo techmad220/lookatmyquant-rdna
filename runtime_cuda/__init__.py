@@ -91,7 +91,7 @@ class LoadedModel:
 def _ordinal(device):
     if device is None or device in ("cuda", "hip", "rocm", "cpu"):
         return 0
-    match = re.fullmatch(r"(?:cuda|hip|rocm):([0-9]+)", str(device))
+    match = re.fullmatch(r"(?:(?:cuda|hip|rocm):)?([0-9]+)", str(device))  # bare "0" as on main
     if match is None:
         raise ValueError(f"Expected cuda, hip, rocm, or an indexed device, got {device!r}")
     return int(match[1])
@@ -124,10 +124,10 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     if device == "cpu":
         backend = resolve_backend("cpu")
     else:
-        match = re.fullmatch(r"(cuda|hip|rocm)(?::[0-9]+)?", str(device))
+        match = re.fullmatch(r"(cuda|hip|rocm)(?::[0-9]+)?|[0-9]+", str(device))
         if match is None:
             raise ValueError(f"Unsupported device {device!r}; use cuda, hip, rocm, or cpu")
-        backend = resolve_backend(match.group(1), device_index=ordinal)
+        backend = resolve_backend(match.group(1) or "cuda", device_index=ordinal)
     path = resolve_with_hub_cache(path_or_repo, lambda source: resolve_path(source, revision=revision), revision=revision)
     from transformers import AutoTokenizer
 

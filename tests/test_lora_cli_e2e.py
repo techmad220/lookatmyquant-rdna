@@ -303,6 +303,7 @@ def test_server_uses_adapter(tiny, adapter, device, capsys):
 def test_inkling_cuda_requires_triton(tmp_path):
     torch = pytest.importorskip("torch")
     pytest.importorskip("transformers")
+    (tmp_path / "layer_00_meta.json").write_text("{}")  # identifies a manifest-less Inkling pack
     with pytest.raises(ValueError, match="--engine triton"):
         with runtime_cuda.open_model(tmp_path, engine="native", adapter="a"):
             pytest.fail("opened the native engine with an adapter")

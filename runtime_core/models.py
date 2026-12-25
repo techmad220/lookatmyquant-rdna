@@ -17,6 +17,7 @@ from typing import Any, Callable
 # match would route an unknown future revision to a loader that cannot decode it.
 MISTRAL5_FORMATS = ("mistral5-nano-lamq-v1", "mistral5-nano-lamq-mixed-v1")
 DEEPSEEK_V41_FORMAT = "deepseek-v41-lamq-v1"
+INKLING_LAYERS_FORMAT = "inkling2-layers"  # manifest-less Inkling pack, identified by layer_00_meta.json
 
 
 @dataclass(frozen=True)
@@ -95,15 +96,21 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
     artifact = _read_json(root / "artifact.json")
     lamq = _read_json(root / "lamq.json")
     split = _read_json(root / "split.json")
+    # Presence, not content, marks these packs: main treated an empty artifact.json as OpGraph.
+    has_artifact, has_lamq = (root / "artifact.json").is_file(), (root / "lamq.json").is_file()
 
     # artifact.json wins: runtime_mlx checked it before manifest.json on main.
     raw_format = artifact.get("format") or manifest.get("format") or lamq.get("format")
     if raw_format is None and split.get("format") in ("inkling2-split-v1", "inkling2-split-v2"):
         raw_format = "inkling2-split"
+    if raw_format is None and not has_artifact and not has_lamq and (root / "layer_00_meta.json").is_file():
+        # Inkling packs may omit manifest.json (runtime_cuda.inkling.schema treats it as optional);
+        # the per-layer files identify them. runtime_cuda opened these on main.
+        raw_format = INKLING_LAYERS_FORMAT
     format_id = str(raw_format) if raw_format else None
-    if artifact and format_id is None:
+    if has_artifact and format_id is None:
         format_id = "opgraph-packed-1"
-    elif lamq and format_id is None:
+    elif has_lamq and format_id is None:
         format_id = "lamq"
     architecture = config.get("model_type")
     if architecture is None:
@@ -116,7 +123,7 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
         adapter, family = "opgraph", architecture or "transformers"
     elif format_id and format_id.startswith("inkling-stacked"):
         adapter, family = "inkling_stacked", "inkling"
-    elif format_id and (format_id.startswith("inkling2-packed") or format_id == "inkling2-split"):
+    elif format_id and (format_id.startswith("inkling2-packed") or format_id in ("inkling2-split", INKLING_LAYERS_FORMAT)):
         adapter, family = "inkling", "inkling"
     elif format_id and format_id.startswith("qwen4-packed"):
         adapter, family = "qwen4", "qwen"
@@ -128,7 +135,7 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
         adapter, family = "deepseek", "deepseek"
     elif format_id in ("qwen4-mtp-1", "qwen4-drafter-nvfp4r-1", "qwen4-vision-1"):
         adapter, family = "companion", "qwen"
-    elif (artifact or lamq) and format_id in ("lamq", "lamq-1"):
+    elif (has_artifact or has_lamq) and format_id in ("lamq", "lamq-1"):
         adapter, family = "transformers", architecture or "transformers"
     elif format_id is not None or manifest:
         # An explicit format belongs to a registered loader, regardless of

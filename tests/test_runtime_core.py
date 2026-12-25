@@ -202,3 +202,17 @@ def test_hip_helpers_are_the_single_detector():
     assert not torch_is_hip(SimpleNamespace(version=SimpleNamespace(hip=None)))
     assert hip_arch(SimpleNamespace(gcnArchName="gfx1030:sramecc-:xnack-")) == "gfx1030"
     assert not hip_bf16_dot("gfx1030") and hip_bf16_dot("gfx1100") and not hip_bf16_dot(None)
+
+
+def test_empty_artifact_json_still_marks_an_opgraph_pack(tmp_path):
+    # main's runtime_mlx treated the file's presence, not its content, as the OpGraph marker.
+    (tmp_path / "artifact.json").write_text("{}")
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen3_5_text"}))
+    assert inspect_model(tmp_path).adapter == "opgraph"
+
+
+def test_manifest_less_inkling_pack_is_identified_but_empty_dir_is_not(tmp_path):
+    with pytest.raises(ValueError, match="has no manifest.json"):
+        inspect_model(tmp_path)
+    (tmp_path / "layer_00_meta.json").write_text("{}")
+    assert inspect_model(tmp_path).adapter == "inkling"

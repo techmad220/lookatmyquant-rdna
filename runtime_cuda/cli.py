@@ -8,6 +8,7 @@ import time
 from contextlib import closing, nullcontext
 from pathlib import Path
 
+from runtime_core import BackendUnavailableError
 from runtime_mlx.bounded_kv_config import BOUNDED_HELP, is_bounded_kv_mode
 
 from .downloads import DRAFTER_REPO, MODEL_REVISIONS, resolve_path
@@ -503,7 +504,7 @@ def main(argv=None):
         parser.error("--samples must be positive")
     try:
         return args.func(args)
-    except (ValueError, PLETableResolutionError) as exc:
+    except (ValueError, PLETableResolutionError, BackendUnavailableError) as exc:
         parser.error(str(exc))
 
 

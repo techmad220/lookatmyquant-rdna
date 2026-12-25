@@ -217,7 +217,7 @@ def detect_format(path: str | Path) -> str:
         "opgraph": "opgraph-packed-1", "inkling_stacked": "inkling-stacked-mac-v1",
         "inkling": "inkling2-packed", "turbo4": "turbo4-packed-1", "qwen4": "qwen4-packed-1",
     }
-    if model is not None:
+    if model is not None and model.format_id != "inkling2-layers":  # main's MLX needed a manifest/split
         if model.adapter in fixed:
             return fixed[model.adapter]
         if model.adapter == "transformers" and (directory / "lamq.json").is_file():

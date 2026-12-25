@@ -8,7 +8,24 @@ from unittest.mock import MagicMock, Mock
 import pytest
 import torch
 
+from runtime_core.backends import BackendInfo
 from runtime_cuda import cli, load_drafter, open_model
+
+
+def _gpu(name):
+    """A discovered device as runtime_core.backends would report it; open_model reads only this."""
+    hip = name == "rocm"
+    return BackendInfo(
+        name=name, vendor="amd" if hip else "nvidia", device_type="cuda", device_index=0,
+        architecture="gfx1030" if hip else "sm_86", framework="torch", supports_triton=True,
+        triton_version="3.8.0", supports_native_ptx=not hip, supports_graph_capture=not hip,
+        supports_bf16_dot=not hip,
+    )
+
+
+def _use_backend(monkeypatch, name):
+    cpu = BackendInfo(name="cpu", vendor="generic", device_type="cpu")
+    monkeypatch.setattr("runtime_core.backends.detect_backends", lambda include_cpu=True: (_gpu(name), cpu))
 
 
 @pytest.fixture(autouse=True)
@@ -20,11 +37,13 @@ def clear_kv_env(monkeypatch):
 @pytest.fixture
 def hip(monkeypatch):
     monkeypatch.setattr("runtime_cuda._backend.IS_HIP", True)
+    _use_backend(monkeypatch, "rocm")
 
 
 @pytest.fixture
 def pack(monkeypatch, tmp_path):
     """An Inkling pack whose Triton and native constructors are stubs."""
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": "inkling2-packed-v1"}))
     monkeypatch.setattr("runtime_cuda.resolve_path", lambda *a, **kw: tmp_path)
     monkeypatch.setattr("runtime_cuda.inkling.schema.validate_packed_dir", lambda *a, **kw: ["experts:ht2"])
     monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", Mock())
@@ -54,7 +73,7 @@ def test_inkling_drafter_fails_fast_on_hip(hip, pack, engine):
 
 
 def test_native_engine_fails_fast_on_hip(hip, pack):
-    with pytest.raises(ValueError, match="--engine native is NVIDIA-only"):
+    with pytest.raises(ValueError, match="--engine native requires the NVIDIA CUDA backend"):
         with open_model(pack.path, engine="native"):
             pass
     pack.native.assert_not_called()
@@ -64,7 +83,7 @@ def test_turbo4_fails_fast_on_hip(hip, pack, monkeypatch):
     (pack.path / "manifest.json").write_text(json.dumps({"format": "turbo4-packed-x"}))
     engine = Mock()
     monkeypatch.setitem(sys.modules, "runtime_cuda.turbo4", SimpleNamespace(Turbo4CUDAEngine=engine))
-    with pytest.raises(ValueError, match="Turbo4.*NVIDIA-only"):
+    with pytest.raises(ValueError, match="Turbo4.*requires the NVIDIA CUDA backend"):
         with open_model(pack.path):
             pass
     engine.assert_not_called()
@@ -100,6 +119,7 @@ def test_telemetry_fails_fast_on_hip(hip, monkeypatch, capsys):
 
 def test_nvidia_resolution_is_unchanged(monkeypatch, pack):
     monkeypatch.setattr("runtime_cuda._backend.IS_HIP", False)
+    _use_backend(monkeypatch, "cuda")
     with open_model(pack.path, drafter="draft") as (loaded, _):
         assert loaded.engine == "native"
     with open_model(pack.path, engine="native") as (loaded, _):
