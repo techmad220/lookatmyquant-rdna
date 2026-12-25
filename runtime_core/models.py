@@ -8,7 +8,7 @@ generic adapter when their config is recognizable.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -18,6 +18,25 @@ from typing import Any, Callable
 MISTRAL5_FORMATS = ("mistral5-nano-lamq-v1", "mistral5-nano-lamq-mixed-v1")
 DEEPSEEK_V41_FORMAT = "deepseek-v41-lamq-v1"
 INKLING_LAYERS_FORMAT = "inkling2-layers"  # manifest-less Inkling pack, identified by layer_00_meta.json
+# model_type prefixes -> architecture family; checked in order, so "mixtral" maps before a bare match.
+_FAMILY_PREFIXES = (("qwen", "qwen"), ("llama", "llama"), ("gemma", "gemma"), ("mixtral", "mistral"),
+                    ("ministral", "mistral"), ("mistral", "mistral"), ("deepseek", "deepseek"))
+_EXPERT_KEYS = ("num_experts", "num_local_experts", "n_routed_experts")
+
+
+def _arch_family(architecture: str | None, default: str) -> str:
+    if architecture is None:
+        return default
+    return next((family for prefix, family in _FAMILY_PREFIXES if architecture.startswith(prefix)), architecture)
+
+
+def _expert_count(config: dict[str, Any]) -> int | None:
+    for section in (config, config.get("text_config") or {}):
+        for key in _EXPERT_KEYS:
+            value = section.get(key) if isinstance(section, dict) else None
+            if isinstance(value, int) and value > 1:
+                return value
+    return None
 
 
 @dataclass(frozen=True)
@@ -30,10 +49,15 @@ class ModelDescriptor:
     modalities: tuple[str, ...]
     manifest: dict[str, Any]
     config: dict[str, Any]
+    experts: int | None = None  # routed experts per MoE layer; None for dense models
 
     @property
     def is_packed(self) -> bool:
         return self.format_id is not None
+
+    @property
+    def is_moe(self) -> bool:
+        return self.experts is not None
 
 
 @dataclass(frozen=True)
@@ -120,7 +144,7 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
     architecture = str(architecture).lower() if architecture else None
 
     if format_id == "opgraph-packed-1":
-        adapter, family = "opgraph", architecture or "transformers"
+        adapter, family = "opgraph", _arch_family(architecture, "transformers")
     elif format_id and format_id.startswith("inkling-stacked"):
         adapter, family = "inkling_stacked", "inkling"
     elif format_id and (format_id.startswith("inkling2-packed") or format_id in ("inkling2-split", INKLING_LAYERS_FORMAT)):
@@ -130,20 +154,20 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
     elif format_id and format_id.startswith("turbo4-packed"):
         adapter, family = "turbo4", "qwen"
     elif format_id in MISTRAL5_FORMATS and "variants" not in manifest:
-        adapter, family = "mistral5", architecture or "mistral"
+        adapter, family = "mistral5", _arch_family(architecture, "mistral")
     elif format_id == DEEPSEEK_V41_FORMAT:
         adapter, family = "deepseek", "deepseek"
     elif format_id in ("qwen4-mtp-1", "qwen4-drafter-nvfp4r-1", "qwen4-vision-1"):
         adapter, family = "companion", "qwen"
     elif (has_artifact or has_lamq) and format_id in ("lamq", "lamq-1"):
-        adapter, family = "transformers", architecture or "transformers"
+        adapter, family = "transformers", _arch_family(architecture, "transformers")
     elif format_id is not None or manifest:
         # An explicit format belongs to a registered loader, regardless of
         # which sidecar supplied it. Never allocate weights under a generic
         # Transformers adapter just because recognizable config also exists.
         adapter, family = "unknown_packed", architecture or "unknown"
     elif config:
-        adapter, family = "transformers", architecture or "transformers"
+        adapter, family = "transformers", _arch_family(architecture, "transformers")
     else:
         raise UnsupportedModelError(
             f"{root} has no manifest.json, config.json, artifact.json, or lamq.json"
@@ -152,10 +176,10 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
     modalities = ["text"]
     if format_id and "vision" in format_id.lower():
         modalities.append("image")
-    if config.get("vision_config") or config.get("image_token_id") is not None:
+    if config.get("vision_config") is not None or config.get("image_token_id") is not None:
         if "image" not in modalities:
             modalities.append("image")
-    if config.get("audio_config") or config.get("audio_token_id") is not None:
+    if config.get("audio_config") is not None or config.get("audio_token_id") is not None:
         modalities.append("audio")
 
     return ModelDescriptor(
@@ -167,6 +191,7 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
         modalities=tuple(modalities),
         manifest=manifest,
         config=config,
+        experts=_expert_count(config),
     )
 
 
@@ -219,9 +244,63 @@ def resolve_model(path: str | Path, registry: ModelRegistry = DEFAULT_MODEL_REGI
     descriptor = inspect_model(path)
     adapter = registry.resolve(descriptor)
     if adapter != descriptor.adapter:
-        descriptor = ModelDescriptor(
-            path=descriptor.path, adapter=adapter, family=descriptor.family,
-            architecture=descriptor.architecture, format_id=descriptor.format_id,
-            modalities=descriptor.modalities, manifest=descriptor.manifest, config=descriptor.config,
-        )
+        descriptor = replace(descriptor, adapter=adapter)
     return descriptor
+
+
+class UnsupportedExecutionError(ValueError):
+    """The model format has no ported path on the selected backend. Raised before weights allocate."""
+
+
+@dataclass(frozen=True)
+class FormatContract:
+    """What a quantized format needs from a backend, independent of vendor.
+
+    `torch_gpu_requires` lists (predicate, message) pairs checked for PyTorch backends
+    (CUDA, HIP, CPU). A passing check means a loader exists, not that hardware is qualified.
+    """
+    adapter: str
+    quantization: str
+    torch_gpu_requires: tuple[tuple[Callable[[Any], bool], str], ...] = ()
+
+
+_TRITON = (lambda b: b.supports_triton,
+           "{model} requires a Triton-compatible backend; {name} architecture={arch!r}, Triton={triton!r}")
+FORMAT_CONTRACTS: dict[str, FormatContract] = {c.adapter: c for c in (
+    FormatContract("transformers", "LAMQ"),
+    FormatContract("opgraph", "OpGraph packed"),
+    FormatContract("inkling", "Inkling packed"),  # engine choice (native/Triton) is checked by the loader
+    FormatContract("inkling_stacked", "Inkling stacked", (
+        (lambda b: b.name != "rocm", "Stacked Inkling has not been ported or qualified for ROCm/HIP yet"),
+    )),
+    FormatContract("qwen4", "Qwen4 packed", (
+        _TRITON,
+        (lambda b: b.supports_graph_capture,
+         "Qwen4 currently requires graph capture, which is not qualified on {name}; "
+         "use a supported backend until a graph-free decode path is available"),
+    )),
+    FormatContract("turbo4", "Turbo4 packed", (
+        (lambda b: b.name == "cuda", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend"),
+    )),
+    FormatContract("mistral5", "Mistral 5 LAMQ (uniform or mixed precision)"),
+    FormatContract("deepseek", "DeepSeek V4.1 LAMQ"),
+    FormatContract("companion", "Qwen4 companion (MTP drafter or vision)"),  # loader rejects standalone use
+)}
+
+
+def check_execution(model: ModelDescriptor, backend: Any) -> FormatContract:
+    """Fail on an unknown format or unported format/backend pair before any weights allocate."""
+    contract = FORMAT_CONTRACTS.get(model.adapter)
+    if contract is None:
+        raise UnsupportedExecutionError(
+            f"No quantization contract for format={model.format_id!r} (adapter {model.adapter!r})"
+        )
+    # shortcut: MLX/Metal loaders keep their own format checks; add metal_requires when they move here.
+    if backend.framework == "torch":
+        for ok, message in contract.torch_gpu_requires:
+            if not ok(backend):
+                raise UnsupportedExecutionError(message.format(
+                    model=model.adapter.capitalize(), name=backend.name,
+                    arch=backend.architecture, triton=backend.triton_version,
+                ))
+    return contract

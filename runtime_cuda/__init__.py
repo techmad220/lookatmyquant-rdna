@@ -112,7 +112,7 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
                automaton_profile=None):
     """Open a packed model through the selected PyTorch backend. Qwen4 resolves its companion on first image."""
     import os
-    from runtime_core import resolve_backend, resolve_model
+    from runtime_core import check_execution, resolve_backend, resolve_model
 
     if engine not in ("auto", "native", "triton"):
         raise ValueError(f"Unknown CUDA engine {engine!r}")
@@ -132,6 +132,7 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     from transformers import AutoTokenizer
 
     model_descriptor = resolve_model(path)
+    check_execution(model_descriptor, backend)  # format/backend gates, before any weights allocate
     manifest = model_descriptor.manifest
     from .inkling.stacked.presets import (
         resolve_stacked_preset,
@@ -140,8 +141,6 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
     from .qwen4.codec import QWEN4_MTP_REPO
 
     is_stacked = model_descriptor.adapter == "inkling_stacked"
-    if backend.name == "rocm" and is_stacked:
-        raise RuntimeError("Stacked Inkling has not been ported or qualified for ROCm/HIP yet")
     lamq_torch = (path / "lamq.json").is_file() or (path / "artifact.json").is_file()
     if model_descriptor.adapter == "transformers" and not lamq_torch:
         raise ValueError(
@@ -256,8 +255,6 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
         if manifest.get("format") == "qwen4-vision-1":
             raise ValueError("Pass the packed Qwen4 text model as the model and the vision bundle with --vision")
         if model_descriptor.adapter == "turbo4":
-            if not backend.supports_native_ptx:
-                raise ValueError("Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend")
             import torch
 
             from .turbo4 import Turbo4CUDAEngine
@@ -278,16 +275,6 @@ def open_model(path_or_repo, *, device="cuda", engine="auto", revision=None, dra
                 loaded.target = None
             return
         if model_descriptor.adapter == "qwen4":
-            if not backend.supports_triton:
-                raise RuntimeError(
-                    f"Qwen4 requires a Triton-compatible backend; {backend.name} "
-                    f"architecture={backend.architecture!r}, Triton={backend.triton_version!r}"
-                )
-            if not backend.supports_graph_capture:
-                raise RuntimeError(
-                    f"Qwen4 currently requires graph capture, which is not qualified on {backend.name}; "
-                    "use a supported backend until a graph-free decode path is available"
-                )
             import torch
 
             from .qwen4 import Qwen4CUDAModel

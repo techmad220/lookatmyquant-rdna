@@ -54,17 +54,17 @@ NVIDIA_ONLY_GATES = {
     "runtime_cuda/inkling_cuda/telemetry.py": (
         "runtime_cuda/cli.py", '_backend.require_nvidia("check-telemetry")', "nvidia-smi telemetry"),
     "runtime_cuda/turbo4/deltanet.py": (
-        "runtime_cuda/__init__.py", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend",
+        "runtime_core/models.py", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend",
         "Turbo4 cupy/NVRTC kernels"),
     "runtime_cuda/turbo4/fullattn.py": (
-        "runtime_cuda/__init__.py", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend",
+        "runtime_core/models.py", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend",
         "Turbo4 cupy/NVRTC kernels"),
     "runtime_cuda/turbo4/engine.py": (
-        "runtime_cuda/__init__.py", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend",
+        "runtime_core/models.py", "Turbo4 (turbo4-packed manifests) requires the NVIDIA CUDA backend",
         "Turbo4 engine"),
 }
 
-_QWEN4_GATE = ("runtime_cuda/__init__.py", "Qwen4 currently requires graph capture",
+_QWEN4_GATE = ("runtime_core/models.py", "Qwen4 currently requires graph capture",
                "open_model rejects Qwen4 unless BackendInfo.supports_graph_capture")
 _TURBO4_GATE = NVIDIA_ONLY_GATES["runtime_cuda/turbo4/engine.py"]
 _GRAPH = "_backend.graph_capture_qualified()"
@@ -81,7 +81,7 @@ PROVIDER_SPECIFIC_GATES = {
         "runtime_cuda/inkling/model.py", "get_device_capability(index)[0] >= 8",
         "reviewed: only picks re-raise vs eager retry; HIP re-raises (fails loudly)"),
     "runtime_cuda/inkling/stacked/model.py": (
-        "runtime_cuda/__init__.py", "Stacked Inkling has not been ported or qualified for ROCm/HIP yet",
+        "runtime_core/models.py", "Stacked Inkling has not been ported or qualified for ROCm/HIP yet",
         "stacked Inkling rejected on ROCm before load"),
     "runtime_cuda/inkling/triton_kernels.py": (
         "runtime_cuda/inkling/triton_kernels.py", "get_device_capability(dev)[0] >= 8",

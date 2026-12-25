@@ -117,6 +117,25 @@ def test_telemetry_fails_fast_on_hip(hip, monkeypatch, capsys):
     read_sample.assert_not_called()
 
 
+
+@pytest.mark.parametrize("fmt,module,attr,match", [
+    ("qwen4-packed-1", "runtime_cuda.qwen4", "Qwen4CUDAModel", "graph capture, which is not qualified on rocm"),
+    ("inkling-stacked-v1", "runtime_cuda.inkling.stacked.model", "StackedInkling",
+     "Stacked Inkling has not been ported or qualified for ROCm/HIP"),
+])
+def test_format_contract_fails_before_tokenizer_or_weights_on_hip(hip, pack, monkeypatch, fmt, module, attr, match):
+    (pack.path / "manifest.json").write_text(json.dumps({"format": fmt}))
+    loader = Mock()
+    monkeypatch.setitem(sys.modules, module, SimpleNamespace(**{attr: loader}))
+    tokenizer = Mock()
+    monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", tokenizer)
+    with pytest.raises(ValueError, match=match):
+        with open_model(pack.path):
+            pass
+    loader.assert_not_called()
+    tokenizer.assert_not_called()
+
+
 def test_nvidia_resolution_is_unchanged(monkeypatch, pack):
     monkeypatch.setattr("runtime_cuda._backend.IS_HIP", False)
     _use_backend(monkeypatch, "cuda")
