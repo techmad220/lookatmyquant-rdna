@@ -32,6 +32,18 @@ This is an incremental refactor, not a claim that every combination is already s
 - Generic `lamq.json` and `artifact.json` models use the Transformers model config to construct a supported text causal-LM architecture through `AutoConfig` and `AutoModelForCausalLM`. This is the existing broad architecture path; it is not a promise that every Transformers architecture or modality is supported.
 - Quantized storage formats remain distinct. A model adapter must reject unknown tensor layouts instead of guessing how to decode them.
 
+### Execution providers
+
+`runtime_core.providers` is the execution contract between model code and a device. `get_provider()` resolves through `runtime_core.backends` (the only discovery path) and returns:
+
+| Provider | Backend | Notes |
+|---|---|---|
+| `CPUReferenceProvider` | `cpu` | float64 NumPy reference ops (`matmul`, `rmsnorm`, `softmax`, `fwht`, `dequant_rows`) used as the numerical oracle for other backends |
+| `TorchGPUProvider` | `cuda`, `rocm` | PyTorch CUDA/HIP memory, streams and sync. Kernels are registered by the lane that owns them |
+| none | `metal`, `vulkan` | MLX keeps its own execution path; Vulkan is not implemented |
+
+Contract: `allocate`/`free` (tracked, double free is an error), `memory_report` (live bytes, peak, device free/total where reported), `create_stream`/`synchronize`, `register_op`/`dispatch` (unknown ops raise `ProviderUnsupportedError`; a `CancelToken` is checked before each dispatch), `capture_graph` (only when `BackendInfo.supports_graph_capture`; refused on HIP until qualified), and `close` (frees every live buffer, idempotent, later calls raise `ProviderClosedError`). A HIP device is never treated as NVIDIA because PyTorch names it `cuda:N`: providers read `BackendInfo` flags, not device strings.
+
 ### Existing execution lanes
 
 | Lane | Current responsibility | Portability |

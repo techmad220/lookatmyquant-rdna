@@ -25,8 +25,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install test runner
-        run: python -m pip install --upgrade pip pytest
+        run: python -m pip install --upgrade pip pytest numpy
       - name: Compile runtime packages
         run: python -m compileall -q runtime_core runtime_cuda runtime_mlx
       - name: Test shared runtime core
-        run: python -m pytest -q tests/test_runtime_core.py
+        run: python -m pytest -q tests/test_runtime_core.py tests/test_runtime_providers.py
