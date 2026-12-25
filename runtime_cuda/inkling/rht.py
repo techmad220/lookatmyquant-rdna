@@ -6,7 +6,7 @@ Three exact paths:
    FWHT across warps -> ~2 us/launch, `rel_err ~ 1e-7`).
 2. Power-of-2 fallback without `nvcc`: Stockham Triton FWHT (`_fwht_pow2_kernel`).
 3. General Hadamard sizes (`H = A ⊗ B`, e.g. `1152, 2304, 3072` with Paley factors): Kronecker tensor-core
-   Triton kernel (`_rht_kernel`) with `tf32x3` precision (`rel_err ~ 1e-7`); HIP uses `bf16x3`.
+   Triton kernel (`_rht_kernel`) with `tf32x3` precision (`rel_err ~ 1e-7`); HIP uses `_backend.dot_precision` (`ieee` on gfx10, `bf16x3` on gfx11/12).
 """
 from __future__ import annotations
 

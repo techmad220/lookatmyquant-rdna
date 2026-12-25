@@ -206,24 +206,24 @@ def resolve_path(path_or_repo: str | Path) -> Path:
 
 def detect_format(path: str | Path) -> str:
     """Identify the quantization layout using the shared model metadata layer."""
-    from runtime_core import resolve_model
+    from runtime_core import UnsupportedModelError, resolve_model
 
     directory = Path(path)
-    model = resolve_model(directory)
-    if model.adapter == "opgraph":
-        return "opgraph-packed-1"
-    if model.adapter == "transformers" and (directory / "lamq.json").is_file():
-        return "lamq"
-    if model.adapter == "inkling_stacked":
-        return "inkling-stacked-mac-v1"
-    if model.adapter == "inkling":
-        return "inkling2-packed"
-    if model.adapter == "turbo4":
-        return "turbo4-packed-1"
-    if model.adapter == "qwen4":
-        return "qwen4-packed-1"
-    if model.adapter in ("mistral5", "deepseek", "companion"):
-        return model.format_id
+    try:
+        model = resolve_model(directory)
+    except UnsupportedModelError:
+        model = None  # callers expect FileNotFoundError for unsupported layouts, as on main
+    fixed = {
+        "opgraph": "opgraph-packed-1", "inkling_stacked": "inkling-stacked-mac-v1",
+        "inkling": "inkling2-packed", "turbo4": "turbo4-packed-1", "qwen4": "qwen4-packed-1",
+    }
+    if model is not None:
+        if model.adapter in fixed:
+            return fixed[model.adapter]
+        if model.adapter == "transformers" and (directory / "lamq.json").is_file():
+            return "lamq"
+        if model.adapter in ("mistral5", "deepseek", "companion"):
+            return model.format_id
     raise FileNotFoundError(
         "no supported artifact.json, manifest.json, split.json, or lamq.json found in "
         f"{directory}"

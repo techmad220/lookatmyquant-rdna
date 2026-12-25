@@ -1,5 +1,7 @@
-"""Backend detection. IS_HIP is the only HIP detector in the package."""
+"""runtime_cuda view of the shared discovery in runtime_core.backends (one HIP detector)."""
 from __future__ import annotations
+
+from runtime_core.backends import hip_arch, hip_bf16_dot, torch_is_hip
 
 
 def _detect_hip() -> bool:
@@ -7,7 +9,7 @@ def _detect_hip() -> bool:
         import torch
     except ImportError:
         return False
-    return getattr(torch.version, "hip", None) is not None
+    return torch_is_hip(torch)
 
 
 IS_HIP: bool = _detect_hip()
@@ -45,7 +47,7 @@ def gpu_arch(device=None) -> str | None:
         props = torch.cuda.get_device_properties(
             torch.cuda.current_device() if device is None else device
         )
-        return str(getattr(props, "gcnArchName", "")).split(":")[0] or None
+        return hip_arch(props)
     except Exception:
         return None
 
@@ -60,7 +62,6 @@ def dot_precision(device=None) -> str:
     """
     if not IS_HIP:
         return "tf32x3"
-    arch = gpu_arch(device)
-    if arch is not None and arch.startswith(("gfx11", "gfx12")):
+    if hip_bf16_dot(gpu_arch(device)):
         return "bf16x3"
     return "ieee"

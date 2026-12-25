@@ -13,6 +13,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 
+# Exact IDs, matching runtime_mlx.mistral5.FORMATS and deepseek_v41.codecs.FORMAT; a prefix
+# match would route an unknown future revision to a loader that cannot decode it.
+MISTRAL5_FORMATS = ("mistral5-nano-lamq-v1", "mistral5-nano-lamq-mixed-v1")
+DEEPSEEK_V41_FORMAT = "deepseek-v41-lamq-v1"
+
+
 @dataclass(frozen=True)
 class ModelDescriptor:
     path: Path
@@ -90,7 +96,8 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
     lamq = _read_json(root / "lamq.json")
     split = _read_json(root / "split.json")
 
-    raw_format = manifest.get("format") or artifact.get("format") or lamq.get("format")
+    # artifact.json wins: runtime_mlx checked it before manifest.json on main.
+    raw_format = artifact.get("format") or manifest.get("format") or lamq.get("format")
     if raw_format is None and split.get("format") in ("inkling2-split-v1", "inkling2-split-v2"):
         raw_format = "inkling2-split"
     format_id = str(raw_format) if raw_format else None
@@ -115,17 +122,18 @@ def inspect_model(path: str | Path) -> ModelDescriptor:
         adapter, family = "qwen4", "qwen"
     elif format_id and format_id.startswith("turbo4-packed"):
         adapter, family = "turbo4", "qwen"
-    elif format_id and format_id.startswith("mistral5") and "variants" not in manifest:
+    elif format_id in MISTRAL5_FORMATS and "variants" not in manifest:
         adapter, family = "mistral5", architecture or "mistral"
-    elif format_id and format_id.startswith("mistral5"):
-        adapter, family = "unknown_packed", architecture or "unknown"
-    elif format_id and format_id.startswith("deepseek-v41"):
+    elif format_id == DEEPSEEK_V41_FORMAT:
         adapter, family = "deepseek", "deepseek"
     elif format_id in ("qwen4-mtp-1", "qwen4-drafter-nvfp4r-1", "qwen4-vision-1"):
         adapter, family = "companion", "qwen"
-    elif artifact or lamq:
+    elif (artifact or lamq) and format_id in ("lamq", "lamq-1"):
         adapter, family = "transformers", architecture or "transformers"
-    elif manifest:
+    elif format_id is not None or manifest:
+        # An explicit format belongs to a registered loader, regardless of
+        # which sidecar supplied it. Never allocate weights under a generic
+        # Transformers adapter just because recognizable config also exists.
         adapter, family = "unknown_packed", architecture or "unknown"
     elif config:
         adapter, family = "transformers", architecture or "transformers"

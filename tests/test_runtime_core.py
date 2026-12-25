@@ -151,3 +151,54 @@ def test_rdna2_rejects_triton_39_without_a_gfx10_backport(monkeypatch):
     assert not backends._triton_compatible("gfx1030", "3.7.1")
     assert backends._triton_compatible("gfx1030", "3.8.1")
     assert backends._triton_compatible("gfx1200", "3.9.0")
+
+@pytest.mark.parametrize("metadata_name", ["artifact.json", "lamq.json"])
+def test_unknown_sidecar_format_fails_before_generic_transformers(metadata_name, tmp_path):
+    (tmp_path / metadata_name).write_text(json.dumps({"format": "unknown-packed-v99"}))
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
+    assert inspect_model(tmp_path).adapter == "unknown_packed"
+    with pytest.raises(ValueError, match="No model adapter"):
+        resolve_model(tmp_path)
+
+
+@pytest.mark.parametrize("metadata", [{"format": "lamq-1"}, {"matrices": {}}])
+def test_known_or_legacy_lamq_still_uses_generic_adapter(metadata, tmp_path):
+    (tmp_path / "lamq.json").write_text(json.dumps(metadata))
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
+    assert resolve_model(tmp_path).adapter == "transformers"
+
+
+def test_device_property_failure_reports_no_capabilities(monkeypatch):
+    fake = _fake_torch(hip="6.2.0")
+    def broken(index):
+        raise RuntimeError("driver error")
+    fake.cuda.get_device_properties = broken
+    monkeypatch.setattr(backends, "_torch_module", lambda: fake)
+    monkeypatch.setattr(backends, "_triton_available", lambda: True)
+    monkeypatch.setattr(backends, "_triton_version", lambda: "3.8.0")
+    monkeypatch.setattr(backends, "find_spec", lambda name: None)
+    gpu = next(item for item in detect_backends() if item.name == "rocm")
+    assert gpu.architecture is None
+    assert not gpu.supports_triton and not gpu.supports_bf16_dot
+
+
+def test_exact_mistral5_and_deepseek_ids_only(tmp_path):
+    for fmt in ("mistral5-nano-lamq-v2", "deepseek-v41-lamq-v9"):
+        (tmp_path / "manifest.json").write_text(json.dumps({"format": fmt}))
+        assert inspect_model(tmp_path).adapter == "unknown_packed", fmt
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": "mistral5-nano-lamq-mixed-v1"}))
+    assert inspect_model(tmp_path).adapter == "mistral5"
+
+
+def test_artifact_json_takes_precedence_over_manifest(tmp_path):
+    (tmp_path / "artifact.json").write_text(json.dumps({"format": "opgraph-packed-1"}))
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": "qwen4-packed-1"}))
+    assert inspect_model(tmp_path).adapter == "opgraph"
+
+
+def test_hip_helpers_are_the_single_detector():
+    from runtime_core.backends import hip_arch, hip_bf16_dot, torch_is_hip
+    assert torch_is_hip(SimpleNamespace(version=SimpleNamespace(hip="6.2")))
+    assert not torch_is_hip(SimpleNamespace(version=SimpleNamespace(hip=None)))
+    assert hip_arch(SimpleNamespace(gcnArchName="gfx1030:sramecc-:xnack-")) == "gfx1030"
+    assert not hip_bf16_dot("gfx1030") and hip_bf16_dot("gfx1100") and not hip_bf16_dot(None)

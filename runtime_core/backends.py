@@ -51,6 +51,21 @@ def _torch_module():
     return torch
 
 
+def torch_is_hip(torch) -> bool:
+    """The single HIP detector: ROCm PyTorch sets torch.version.hip, CUDA builds leave it None."""
+    return getattr(getattr(torch, "version", None), "hip", None) is not None
+
+
+def hip_arch(props) -> str | None:
+    """GFX target from HIP device properties, e.g. 'gfx1030:sramecc-:xnack-' -> 'gfx1030'."""
+    return str(getattr(props, "gcnArchName", "")).split(":")[0] or None
+
+
+def hip_bf16_dot(arch: str | None) -> bool:
+    """RDNA3+/gfx12 have a BF16 matrix path; RDNA2 (gfx10) and unknown targets do not."""
+    return arch is not None and arch.startswith(("gfx11", "gfx12"))
+
+
 def _triton_available() -> bool:
     try:
         return find_spec("triton") is not None
@@ -97,7 +112,7 @@ def detect_backends(*, include_cpu: bool = True) -> tuple[BackendInfo, ...]:
         except Exception:
             available, count = False, 0
         if available:
-            hip = getattr(getattr(torch, "version", None), "hip", None) is not None
+            hip = torch_is_hip(torch)
             name: BackendName = "rocm" if hip else "cuda"
             vendor = "amd" if hip else "nvidia"
             triton_installed = _triton_available()
@@ -105,17 +120,13 @@ def detect_backends(*, include_cpu: bool = True) -> tuple[BackendInfo, ...]:
             for index in range(count):
                 try:
                     props = torch.cuda.get_device_properties(index)
-                    arch = (str(getattr(props, "gcnArchName", "")).split(":")[0] or None) if hip else (
-                        f"sm_{props.major}{props.minor}"
-                    )
+                    arch = hip_arch(props) if hip else f"sm_{props.major}{props.minor}"
                     triton = _triton_compatible(arch, triton_version)
-                    bf16 = (
-                        arch is not None and arch.startswith(("gfx11", "gfx12"))
-                        if hip else (int(props.major) >= 8)
-                    )
+                    bf16 = hip_bf16_dot(arch) if hip else (int(props.major) >= 8)
                     device_name = str(getattr(props, "name", ""))
                 except Exception:
-                    arch, bf16, device_name = None, False, f"{vendor} GPU {index}"
+                    # Unknown device: report no optional capability rather than a stale or unbound value.
+                    arch, triton, bf16, device_name = None, False, False, f"{vendor} GPU {index}"
                 found.append(BackendInfo(
                     name=name,
                     vendor=vendor,
