@@ -142,6 +142,7 @@ def test_graph_warmup_preserves_live_cache(monkeypatch, seq_len, position, ring,
 
 @pytest.mark.parametrize("mode", [None, "auto", "fp16"])
 def test_auto_engine_keeps_native_drafter(monkeypatch, tmp_path, mode):
+    (tmp_path / "layer_00_meta.json").write_text("{}")  # identifies a manifest-less Inkling pack
     monkeypatch.setattr("runtime_cuda.resolve_path", lambda *a, **kw: tmp_path)
     monkeypatch.setattr("runtime_cuda.inkling.schema.validate_packed_dir", lambda *a, **kw: ["experts:ht2"])
     monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", Mock())
@@ -155,6 +156,7 @@ def test_auto_engine_keeps_native_drafter(monkeypatch, tmp_path, mode):
 
 
 def test_triton_model_owns_its_cache_setting(monkeypatch, tmp_path):
+    (tmp_path / "layer_00_meta.json").write_text("{}")  # identifies a manifest-less Inkling pack
     monkeypatch.setattr("runtime_cuda.resolve_path", lambda *a, **kw: tmp_path)
     monkeypatch.setattr("runtime_cuda.inkling.schema.validate_packed_dir", lambda *a, **kw: ["experts:ht2"])
     monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", Mock())

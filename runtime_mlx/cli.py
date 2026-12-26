@@ -37,6 +37,7 @@ from runtime_cuda.cli import (
     validate_stacked_args,
 )
 from runtime_cuda.qwen4.codec import PLETableResolutionError
+from runtime_core import BackendUnavailableError
 
 from .adaptive import COMPACT_MODE, generate_adaptive
 from .bounded_kv_config import BOUNDED_HELP, is_bounded_kv_mode, parse_bounded_kv_config
@@ -267,7 +268,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         try:
             with closing(_stream_cuda(args, prompt)) as chunks:
                 return _write_generation(args, chunks)
-        except (ValueError, FileNotFoundError) as e:
+        except (ValueError, FileNotFoundError, BackendUnavailableError) as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
 
@@ -784,7 +785,7 @@ def main(argv: list[str] | None = None) -> int:
         _validate_generate(args, parser)
     try:
         return int(args.func(args))
-    except (ValueError, FileNotFoundError, PLETableResolutionError) as exc:
+    except (ValueError, FileNotFoundError, PLETableResolutionError, BackendUnavailableError) as exc:
         parser.error(str(exc))
 
 

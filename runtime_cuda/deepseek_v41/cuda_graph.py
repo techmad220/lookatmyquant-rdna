@@ -13,6 +13,7 @@ from weakref import proxy
 import numpy as np
 import torch
 
+from .. import _backend
 from . import arch
 from . import triton_kernels as fast
 
@@ -226,6 +227,8 @@ class FastDecodeEngine:
         self.width = width
         if not model.batch:
             raise ValueError("prefill before starting fast decode")
+        if capture and not _backend.graph_capture_qualified():
+            raise ValueError("DeepSeek V4.1 graph decode is NVIDIA-only; CUDA graphs are not qualified on HIP")
         if capture and not model.ops.triton:
             raise ValueError("capture requires the BF16 CUDA Triton runtime")
         self.model = proxy(model)

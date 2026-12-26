@@ -11,6 +11,7 @@ from typing import NamedTuple
 import torch
 import torch.nn.functional as F
 
+from .. import _backend
 from . import codecs as codes
 
 try:
@@ -25,6 +26,8 @@ def available(device):
         triton is not None
         and torch.device(device).type == "cuda"
         and torch.cuda.is_available()
+        # HIP reports gfx10.3 as capability (10, 3); these kernels assume Hopper+ NVIDIA.
+        and not _backend.IS_HIP
         and torch.cuda.get_device_capability(device)[0] >= 9
     )
 
@@ -908,6 +911,7 @@ def triton_fp8_linear(x, w_fp8, s_e8m0, *, quantize_input=False, decode=False):
         decode
         and bm == 1
         and n >= 5120
+        and not _backend.IS_HIP  # gfx9xx (MI200/MI300) also reports major 9
         and torch.cuda.get_device_capability(x.device)[0] == 9
     ):
         bn = 64

@@ -303,6 +303,7 @@ def test_server_uses_adapter(tiny, adapter, device, capsys):
 def test_inkling_cuda_requires_triton(tmp_path):
     torch = pytest.importorskip("torch")
     pytest.importorskip("transformers")
+    (tmp_path / "layer_00_meta.json").write_text("{}")  # identifies a manifest-less Inkling pack
     with pytest.raises(ValueError, match="--engine triton"):
         with runtime_cuda.open_model(tmp_path, engine="native", adapter="a"):
             pytest.fail("opened the native engine with an adapter")
@@ -361,6 +362,7 @@ def test_turbo4_adapter_targets_engine(device, tiny, tmp_path):
     else:
         torch = pytest.importorskip("torch")
         with (
+            patch("runtime_cuda._backend.IS_HIP", False),
             patch.object(torch.cuda, "is_available", return_value=True),
             patch("transformers.AutoTokenizer.from_pretrained"),
             patch("runtime_cuda.turbo4.Turbo4CUDAEngine") as create,

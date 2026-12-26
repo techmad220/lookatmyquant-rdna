@@ -8,6 +8,7 @@ import time
 from contextlib import closing, nullcontext
 from pathlib import Path
 
+from runtime_core import BackendUnavailableError
 from runtime_mlx.bounded_kv_config import BOUNDED_HELP, is_bounded_kv_mode
 
 from .downloads import DRAFTER_REPO, MODEL_REVISIONS, resolve_path
@@ -373,6 +374,9 @@ def benchmark(args):
     if getattr(args, "command", None) == "bench" and args.tokens is None and args.prompt is None:
         args.prompt = args.text or "What is 17 times 23?"
     if args.check_telemetry:
+        from . import _backend
+
+        _backend.require_nvidia("--check-telemetry")
         if args.device == "mlx":
             raise ValueError("--check-telemetry requires an NVIDIA CUDA device")
         from . import _ordinal
@@ -397,6 +401,9 @@ def benchmark(args):
 
 
 def telemetry(args):
+    from . import _backend
+
+    _backend.require_nvidia("check-telemetry")
     from .inkling_cuda.telemetry import read_sample, report
 
     samples = []
@@ -427,7 +434,7 @@ def _benchmark_args(bench, short, bench_device):
     if short:
         prompt.add_argument("text", nargs="?")
     prompt.add_argument("--tokens", type=int, nargs="+")
-    bench.add_argument("--device", default=bench_device if short else "cuda", help="cuda, cuda:N, or mlx on Apple silicon")
+    bench.add_argument("--device", default=bench_device if short else "cuda", help="cuda/cuda:N, hip/rocm, cpu, or mlx on Apple silicon")
     bench.add_argument("--engine", choices=("auto", "native", "triton"), default="auto")
     bench.add_argument("--revision")
     bench.add_argument("--max-tokens", "-n", type=int, default=32)
@@ -497,7 +504,7 @@ def main(argv=None):
         parser.error("--samples must be positive")
     try:
         return args.func(args)
-    except (ValueError, PLETableResolutionError) as exc:
+    except (ValueError, PLETableResolutionError, BackendUnavailableError) as exc:
         parser.error(str(exc))
 
 

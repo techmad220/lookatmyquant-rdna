@@ -205,40 +205,28 @@ def resolve_path(path_or_repo: str | Path) -> Path:
 
 
 def detect_format(path: str | Path) -> str:
-    """Identify the quantization layout inside a local model directory."""
-    directory = Path(path)
-    if (directory / "artifact.json").exists():
-        return "opgraph-packed-1"
-    if (directory / "manifest.json").exists():
-        manifest = json.loads((directory / "manifest.json").read_text())
-        mfmt = str(manifest.get("format", ""))
-        from .mistral5 import FORMATS as NANO_FORMATS
-        if mfmt in NANO_FORMATS and "variants" not in manifest:
-            return mfmt
-        from deepseek_v41.codecs import FORMAT
-        if mfmt == FORMAT:
-            return FORMAT
-        if mfmt.startswith("inkling-stacked"):
-            return "inkling-stacked-mac-v1"
-        if mfmt.startswith("inkling2-packed"):
-            return "inkling2-packed"
-        if mfmt.startswith("turbo4-packed"):
-            return "turbo4-packed-1"
-        if mfmt.startswith("qwen4-packed"):
-            return "qwen4-packed-1"
-        if mfmt in ("qwen4-vision-1", "qwen4-mtp-1", "qwen4-drafter-nvfp4r-1"):
-            return mfmt
-    if (directory / "split.json").is_file():
-        from runtime_cuda.inspection import INKLING_SPLITS
+    """Identify the quantization layout using the shared model metadata layer."""
+    from runtime_core import UnsupportedModelError, resolve_model
 
-        split = json.loads((directory / "split.json").read_text())
-        if split.get("format") in INKLING_SPLITS:
-            return "inkling2-packed"
-    if (directory / "lamq.json").exists():
-        return "lamq"
+    directory = Path(path)
+    try:
+        model = resolve_model(directory)
+    except UnsupportedModelError:
+        model = None  # callers expect FileNotFoundError for unsupported layouts, as on main
+    fixed = {
+        "opgraph": "opgraph-packed-1", "inkling_stacked": "inkling-stacked-mac-v1",
+        "inkling": "inkling2-packed", "turbo4": "turbo4-packed-1", "qwen4": "qwen4-packed-1",
+    }
+    if model is not None and model.format_id != "inkling2-layers":  # main's MLX needed a manifest/split
+        if model.adapter in fixed:
+            return fixed[model.adapter]
+        if model.adapter == "transformers" and (directory / "lamq.json").is_file():
+            return "lamq"
+        if model.adapter in ("mistral5", "deepseek", "companion"):
+            return model.format_id
     raise FileNotFoundError(
-        "no artifact.json, manifest.json (inkling2-packed, inkling-stacked-mac-v1, turbo4-packed-1, "
-        f"or qwen4-packed-1), split.json (inkling2-split), or lamq.json found in {directory}"
+        "no supported artifact.json, manifest.json, split.json, or lamq.json found in "
+        f"{directory}"
     )
 
 

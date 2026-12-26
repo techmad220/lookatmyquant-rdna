@@ -12,6 +12,7 @@ import torch.nn.functional as F
 
 from runtime_mlx.mistral5.cache import MIXER_CHUNK, prefill_window, prompt_spans
 
+from .. import _backend
 from . import triton_kernels as kernels
 from .arch import DSA
 from .packed_runtime import ExpertBank, M5PackedRuntime
@@ -423,7 +424,8 @@ class FastDecodeEngine:
         if not 0 < capacity <= model.config.max_position_embeddings:
             raise ValueError("invalid capacity")
         self.capacity = capacity
-        self.capture = capture and model.device.type == "cuda"
+        # HIP devices are also type "cuda"; capture only where graphs are qualified.
+        self.capture = capture and model.device.type == "cuda" and _backend.graph_capture_qualified()
         self.bank = model.w.experts
         self.slots = getattr(self.bank, "slots", None)
         self.graphs = {}
